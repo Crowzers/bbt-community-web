@@ -432,7 +432,12 @@ function CardExperienta(props: { e: Experienta }) {
         {/* Scurtăturile din 23b, spre locul lor din pagina taberei (23e). */}
         <Show when={e().fel === "camp" && !faraInterior()}>
           <div style={{ display: "flex", gap: "6px", "flex-wrap": "wrap" }}>
-            <For each={SCURTATURI}>
+            {/* Producătorul executiv și echipa (29 nov 2026, userul): fără „Documente” și „Cazare”, n-au comandă și nici cameră. */}
+            <For
+              each={SCURTATURI.filter(
+                (x) => !producator() || x.adresa === "?fila=program",
+              )}
+            >
               {(s) => (
                 <button
                   type="button"

@@ -131,6 +131,11 @@ interface InfoTabara {
   mealPreference: { isVegetarian: boolean; alergeni: string | null };
   participanti: Coleg[];
   currentParticipantId: string;
+  /**
+   * Cu ce rol e omul în tabără (29 nov 2026, `admin/lib/reguli/rolLaTabara.ts`). Producătorul executiv și echipa n-au
+   * cameră de văzut: fără coloana Camerei și fără fila ei. Lipsă = admin mai vechi = participant.
+   */
+  rol?: "participant" | "producator" | "echipa";
 }
 
 interface Sesiune extends SesiunePentruUrcare {
@@ -145,6 +150,8 @@ interface Sesiune extends SesiunePentruUrcare {
    * n-o copieze. Lipsă = admin mai vechi: atunci butonul rămâne, iar serverul refuză cu motivul lui.
    */
   poateIncarca?: boolean;
+  /** `false` = sesiune pe care omul din echipă doar o vede (29 nov 2026): fără încărcare și fără notiță. Lipsă = a mea. */
+  aMea?: boolean;
   note: { content: string; updatedAt: string } | null;
   participants: { participant: Coleg }[];
 }
@@ -219,6 +226,11 @@ export function Tabara(props: { id: string }) {
   const [fila, setFila] = createSignal<Fila>(
     FILE.find((f) => f.id === filaCeruta)?.id ?? "program",
   );
+  // `?fila=camera` deschis de producător sau de echipă (29 nov 2026): n-au fila Camerei, deci pagina cade pe Info.
+  createEffect(() => {
+    if (info.data && (info.data.rol ?? "participant") !== "participant" && fila() === "camera")
+      setFila("program");
+  });
   createEffect(() => {
     if (info.data && adresa.get("la") === "acte") {
       requestAnimationFrame(() =>
@@ -328,14 +340,19 @@ export function Tabara(props: { id: string }) {
                 "align-items": "start",
               }}
             >
-              <div id="bbt-acte" style={{ "scroll-margin-top": "16px" }}>
-                <PlataSiDocumente
-                  experienta={experienta()}
-                  inscriere={inscriere()}
-                />
-              </div>
+              {/* Producătorul și echipa n-au comandă (29 nov 2026): fără cardul de plată și acte, ca în aplicație. */}
+              <Show when={(d().rol ?? "participant") === "participant"}>
+                <div id="bbt-acte" style={{ "scroll-margin-top": "16px" }}>
+                  <PlataSiDocumente
+                    experienta={experienta()}
+                    inscriere={inscriere()}
+                  />
+                </div>
+              </Show>
               <ProgramAzi d={d()} laToate={() => mergiLa("program")} />
-              <CameraPeScurt d={d()} laDetalii={() => mergiLa("camera")} />
+              <Show when={(d().rol ?? "participant") === "participant"}>
+                <CameraPeScurt d={d()} laDetalii={() => mergiLa("camera")} />
+              </Show>
             </div>
 
             <div
@@ -350,7 +367,10 @@ export function Tabara(props: { id: string }) {
             >
               <For
                 each={FILE.filter(
-                  (f) => f.id !== "mentor" || !!d().camp.mentorNume,
+                  (f) =>
+                    (f.id !== "mentor" || !!d().camp.mentorNume) &&
+                    (f.id !== "camera" ||
+                      (d().rol ?? "participant") === "participant"),
                 )}
               >
                 {(f) => (
@@ -419,7 +439,12 @@ export function Tabara(props: { id: string }) {
                     />
                   </Show>
                 </Match>
-                <Match when={fila() === "camera"}>
+                <Match
+                  when={
+                    fila() === "camera" &&
+                    (d().rol ?? "participant") === "participant"
+                  }
+                >
                   <FilaCamera d={d()} />
                 </Match>
               </Switch>
@@ -1569,7 +1594,8 @@ function CardSesiune(props: {
         )}
       </Show>
 
-      <Show when={props.deschis || !deInlocuit()}>
+      {/* Sesiunea altcuiva, văzută de echipă (29 nov 2026): doar de citit, fără încărcare și fără notiță. */}
+      <Show when={s().aMea !== false && (props.deschis || !deInlocuit())}>
         <Show
           when={props.deschis}
           fallback={
@@ -1617,6 +1643,7 @@ function CardSesiune(props: {
       </Show>
 
       {/* Notițele live, pe pagina lor din hub (vezi antetul fișierului). */}
+      <Show when={s().aMea !== false}>
       <a
         href={`/cont/notita/${s().id}?${new URLSearchParams({
           participant: props.euId,
@@ -1671,6 +1698,7 @@ function CardSesiune(props: {
           </span>
         </Show>
       </a>
+      </Show>
     </Card>
   );
 }
