@@ -6,6 +6,7 @@ import { cerereCont } from "../../tokenBbt";
 import { useSesiune } from "../date";
 import { C, Card, StareGoala } from "../ui";
 
+import { PastilaRol } from "../CardOm";
 import { tierPentruNumar } from "./continut";
 import { oSinguraPiesa } from "./redareUnica";
 import { deschideStreamCont } from "./streamCont";
@@ -26,6 +27,15 @@ import { deschideStreamCont } from "./streamCont";
  * - Live: orice urcare/vot/like de la altcineva emite un eveniment, iar noi recitim lista.
  */
 
+export interface AutorPiesa {
+  id: string;
+  numeComplet: string;
+  numeAfisat?: string | null;
+  nrBangere: number;
+  rol?: string | null;
+  executiv?: boolean;
+}
+
 export interface Piesa {
   id: string;
   title: string;
@@ -38,7 +48,7 @@ export interface Piesa {
   isBanger: boolean;
   ascunsa: boolean;
   studio: number | null;
-  uploadedBy: { id: string; numeComplet: string };
+  uploadedBy: { id: string; numeComplet: string; numeAfisat?: string | null };
   /** `null` cât clasamentul e ascuns: votul e deschis și omul încă n-a votat (21 nov 2026). */
   nrVoturi: number | null;
   votulMeu: boolean;
@@ -47,8 +57,9 @@ export interface Piesa {
   esteEchipaMea: boolean;
   /** Autorii pot pune alt MP3 pe piesă până se termină tabăra (26 nov 2026). Regula e în admin; lipsă = admin vechi = nu. */
   poateInlocui?: boolean;
-  contributori?: { id: string; numeComplet: string; nrBangere: number }[];
-  echipa?: { id: string; numeComplet: string; nrBangere: number }[];
+  /** `rol` + `executiv` (29 nov 2026): pastila fiecărui autor; producătorul executiv vine ultimul. */
+  contributori?: AutorPiesa[];
+  echipa?: AutorPiesa[];
 }
 
 export interface SesiunePentruUrcare {
@@ -70,6 +81,11 @@ export interface Coleg {
 }
 
 const prenume = (n: string) => n.split(" ")[0];
+/** Oamenii pieselor: numele de scenă, iar fără el doar prenumele (29 nov 2026), ca pe site și în aplicație. */
+export const numeAutor = (p: {
+  numeComplet: string;
+  numeAfisat?: string | null;
+}) => p.numeAfisat?.trim() || prenume(p.numeComplet);
 
 export function Playlist(props: {
   campId: string;
@@ -331,7 +347,7 @@ function CardPiesa(props: {
             <Show when={p().studio != null}>
               <span>Studio {p().studio}</span>
             </Show>
-            <span>Urcată de {prenume(p().uploadedBy.numeComplet)}</span>
+            <span>Urcată de {numeAutor(p().uploadedBy)}</span>
             {/* `null` = clasamentul ascuns cât omul n-a votat (21 nov 2026): nu arătăm nici „Fără voturi încă”. */}
             <Show when={p().nrVoturi !== null}>
               <span
@@ -361,7 +377,9 @@ function CardPiesa(props: {
                   "font-size": "14px",
                 }}
               >
-                {prenume(m.numeComplet)}
+                {numeAutor(m)}
+                {/* Pastila rolului, ca pe profil (29 nov 2026, varianta C). */}
+                <PastilaRol rol={m.rol} executiv={m.executiv} />
                 <Show when={p().isBanger}>
                   <InsignaBanger nr={m.nrBangere} />
                 </Show>

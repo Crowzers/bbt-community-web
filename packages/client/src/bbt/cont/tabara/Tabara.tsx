@@ -47,7 +47,12 @@ import {
 } from "../ui";
 
 import type { CalendarTabara } from "../calendarIcs";
-import { ListaOameni, NumeOameni, useDeschideOmul } from "../CardOm";
+import {
+  ListaOameni,
+  NumeOameni,
+  PastilaRol,
+  useDeschideOmul,
+} from "../CardOm";
 import type { LinkuriNavigare } from "../tipuri";
 import { type ProgramZi, etichetaZi, parseProgram } from "./continut";
 import { butonMic } from "./DecupajPatrat";
@@ -69,6 +74,7 @@ import {
   type Piesa,
   type SesiunePentruUrcare,
   Playlist,
+  numeAutor,
 } from "./Playlist";
 import { oSinguraPiesa } from "./redareUnica";
 
@@ -228,7 +234,11 @@ export function Tabara(props: { id: string }) {
   );
   // `?fila=camera` deschis de producător sau de echipă (29 nov 2026): n-au fila Camerei, deci pagina cade pe Info.
   createEffect(() => {
-    if (info.data && (info.data.rol ?? "participant") !== "participant" && fila() === "camera")
+    if (
+      info.data &&
+      (info.data.rol ?? "participant") !== "participant" &&
+      fila() === "camera"
+    )
       setFila("program");
   });
   createEffect(() => {
@@ -1542,26 +1552,56 @@ function CardSesiune(props: {
                 >
                   {p.title}
                 </p>
+                {/* Autorii cu pastila rolului (29 nov 2026, varianta C). Producătorul executiv lipsește de aici: cardul îl scrie
+                    deja sus, „cu X”. Rândul nu se rupe: ce nu încape se taie la margine. */}
                 <p
                   style={{
                     margin: 0,
                     color: C.stins,
                     "font-size": "14px",
                     overflow: "hidden",
-                    "text-overflow": "ellipsis",
                     "white-space": "nowrap",
+                    display: "flex",
+                    "align-items": "center",
+                    gap: "6px",
                   }}
                 >
-                  {[
-                    p.duration
-                      ? `${Math.floor(p.duration / 60)}:${String(p.duration % 60).padStart(2, "0")}`
-                      : null,
-                    (p.contributori ?? p.echipa ?? [])
-                      .map((c) => c.numeComplet.split(" ")[0])
-                      .join(", ") || "Piesa sesiunii",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  <Show when={p.duration}>
+                    <span style={{ "flex-shrink": 0 }}>
+                      {`${Math.floor(p.duration! / 60)}:${String(p.duration! % 60).padStart(2, "0")}`}
+                    </span>
+                  </Show>
+                  <Show
+                    when={(p.contributori ?? p.echipa ?? []).some(
+                      (c) => !c.executiv,
+                    )}
+                    fallback={
+                      <span>{p.duration ? "· " : ""}Piesa sesiunii</span>
+                    }
+                  >
+                    <For
+                      each={(p.contributori ?? p.echipa ?? []).filter(
+                        (c) => !c.executiv,
+                      )}
+                    >
+                      {(c, k) => (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            "align-items": "center",
+                            gap: "4px",
+                            "flex-shrink": 0,
+                          }}
+                        >
+                          <Show when={k() > 0 || p.duration}>
+                            <span aria-hidden="true">·</span>
+                          </Show>
+                          {numeAutor(c)}
+                          <PastilaRol rol={c.rol} executiv={c.executiv} />
+                        </span>
+                      )}
+                    </For>
+                  </Show>
                 </p>
               </div>
               {/* Varianta greșită se repară pe piesă, nu cu o piesă nouă lângă ea (26 nov 2026). Doar autorii, doar în tabără. */}
@@ -1644,60 +1684,60 @@ function CardSesiune(props: {
 
       {/* Notițele live, pe pagina lor din hub (vezi antetul fișierului). */}
       <Show when={s().aMea !== false}>
-      <a
-        href={`/cont/notita/${s().id}?${new URLSearchParams({
-          participant: props.euId,
-          nume: props.euNume,
-          studio: String(s().studio.numar),
-        })}`}
-        style={{
-          display: "block",
-          padding: "10px 12px",
-          "border-radius": "12px",
-          border: `1px solid ${C.linie}`,
-          background: "rgba(255,215,49,0.06)",
-          "text-decoration": "none",
-        }}
-      >
-        <span
+        <a
+          href={`/cont/notita/${s().id}?${new URLSearchParams({
+            participant: props.euId,
+            nume: props.euNume,
+            studio: String(s().studio.numar),
+          })}`}
           style={{
-            display: "flex",
-            "justify-content": "space-between",
-            gap: "8px",
-            color: C.camps,
-            "font-size": "14px",
-            "font-weight": 600,
+            display: "block",
+            padding: "10px 12px",
+            "border-radius": "12px",
+            border: `1px solid ${C.linie}`,
+            background: "rgba(255,215,49,0.06)",
+            "text-decoration": "none",
           }}
         >
-          Notițele sesiunii · live
           <span
             style={{
-              display: "inline-flex",
-              "align-items": "center",
-              gap: "4px",
-              color: C.text,
-            }}
-          >
-            Deschide
-          </span>
-        </span>
-        <Show when={s().note?.content}>
-          <span
-            style={{
-              display: "-webkit-box",
-              "-webkit-line-clamp": 3,
-              "-webkit-box-orient": "vertical",
-              overflow: "hidden",
-              "margin-top": "6px",
-              color: C.stins,
+              display: "flex",
+              "justify-content": "space-between",
+              gap: "8px",
+              color: C.camps,
               "font-size": "14px",
-              "white-space": "pre-line",
+              "font-weight": 600,
             }}
           >
-            {s().note!.content}
+            Notițele sesiunii · live
+            <span
+              style={{
+                display: "inline-flex",
+                "align-items": "center",
+                gap: "4px",
+                color: C.text,
+              }}
+            >
+              Deschide
+            </span>
           </span>
-        </Show>
-      </a>
+          <Show when={s().note?.content}>
+            <span
+              style={{
+                display: "-webkit-box",
+                "-webkit-line-clamp": 3,
+                "-webkit-box-orient": "vertical",
+                overflow: "hidden",
+                "margin-top": "6px",
+                color: C.stins,
+                "font-size": "14px",
+                "white-space": "pre-line",
+              }}
+            >
+              {s().note!.content}
+            </span>
+          </Show>
+        </a>
       </Show>
     </Card>
   );

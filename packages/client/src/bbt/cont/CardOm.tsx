@@ -41,6 +41,46 @@ const CULORI_ROL: Record<string, { fundal: string; text: string }> = {
   other: { fundal: "#F9E8FE", text: "#87319F" },
 };
 const CULOARE_ROL_IMPLICITA = { fundal: "#F2F4F7", text: "#475467" };
+/** Echipa BBT, ca pe site (`echipa` din `stil.ts`): pe ea stă „Prod. executiv” (29 nov 2026). */
+const CULOARE_ECHIPA = { fundal: "#FEDCEC", text: "#000000" };
+
+/**
+ * Pastila rolului unui autor de piesă (29 nov 2026, userul, varianta C), aceeași ca pe cardul de om. Producătorul executiv
+ * al sesiunii primește „Prod. executiv” pe culoarea Echipei BBT. Fără rol, nimic.
+ */
+export function PastilaRol(props: { rol?: string | null; executiv?: boolean }) {
+  const etichete = useEtichete();
+  const culoare = () =>
+    props.executiv
+      ? CULOARE_ECHIPA
+      : (CULORI_ROL[props.rol ?? ""] ?? CULOARE_ROL_IMPLICITA);
+  const text = () => {
+    if (props.executiv) return "Prod. executiv";
+    const slug = props.rol ?? "";
+    const nume = etichete.data?.roluri[slug];
+    if (nume) return nume;
+    const curat = slug.replace(/_/g, " ").trim();
+    return curat.charAt(0).toUpperCase() + curat.slice(1);
+  };
+  return (
+    <Show when={props.executiv || props.rol}>
+      <span
+        style={{
+          display: "inline-block",
+          padding: "2px 10px",
+          "border-radius": "999px",
+          "font-size": "14px",
+          "font-weight": 600,
+          background: culoare().fundal,
+          color: culoare().text,
+          "white-space": "nowrap",
+        }}
+      >
+        {text()}
+      </span>
+    </Show>
+  );
+}
 
 /**
  * Ce se întâmplă la apăsare: profilul scurt din Community, altfel profilul de pe site, altfel nimic. Exportat și pentru
