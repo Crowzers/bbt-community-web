@@ -312,6 +312,8 @@ export function IncarcaPiesaSesiunii(props: {
     ),
   );
   const [cautare, setCautare] = createSignal("");
+  // „Pe profil” (30 nov 2026, userul, varianta B), ca pe site: pornit implicit, ca piesa să rămână amintire pe profiluri.
+  const [peProfil, setPeProfil] = createSignal(true);
   const [lista, setLista] = createSignal(false);
   const gasiti = createMemo(() => {
     const q = faraDiacritice(cautare().trim());
@@ -354,6 +356,7 @@ export function IncarcaPiesaSesiunii(props: {
       fd.append("sessionId", props.sesiune.id);
       if (durata()) fd.append("duration", String(Math.round(durata())));
       fd.append("contributorIds", JSON.stringify(alesi()));
+      fd.append("peProfil", peProfil() ? "1" : "0");
       const t = token();
       if (a.tip === "ciorna" && t) fd.append("artworkToken", t);
       else if (a.tip === "fisier")
@@ -981,6 +984,67 @@ export function IncarcaPiesaSesiunii(props: {
           Colegii din sesiune și producătorul sunt trecuți deja. Scoate-l pe
           cine n-a lucrat la piesa asta.
         </p>
+      </div>
+
+      {/* Pe profil: comutator pornit implicit, chiar deasupra butonului (varianta B, ca pe site și în aplicație). */}
+      <div
+        style={{
+          display: "flex",
+          "align-items": "center",
+          "justify-content": "space-between",
+          gap: "14px",
+          background: C.fundal,
+          "border-radius": "16px",
+          padding: "14px 16px",
+        }}
+      >
+        <div style={{ "min-width": 0 }}>
+          <p
+            style={{
+              margin: 0,
+              color: C.text,
+              "font-size": "16px",
+              "font-weight": 600,
+            }}
+          >
+            Pe profil
+          </p>
+          <p style={{ margin: "2px 0 0", color: C.stins, "font-size": "14px" }}>
+            După tabără, piesa rămâne pe profilul fiecărui autor, ca amintire. O
+            poți ascunde oricând.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={peProfil()}
+          aria-label="Pe profil"
+          onClick={() => setPeProfil((v) => !v)}
+          style={{
+            position: "relative",
+            width: "48px",
+            height: "28px",
+            "flex-shrink": 0,
+            "border-radius": "999px",
+            border: 0,
+            cursor: "pointer",
+            background: peProfil() ? C.negru : "#BBBBBB",
+            transition: "background 120ms",
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              top: "3px",
+              left: peProfil() ? "23px" : "3px",
+              width: "22px",
+              height: "22px",
+              "border-radius": "50%",
+              background: "#FFFFFF",
+              transition: "left 120ms",
+            }}
+          />
+        </button>
       </div>
 
       <Show when={eroare()}>
