@@ -6,6 +6,7 @@ import { cerereCont } from "../../tokenBbt";
 import { useSesiune } from "../date";
 import { C, Card, StareGoala } from "../ui";
 
+import type { CheieInel } from "../../nivele";
 import { PastilaRol } from "../CardOm";
 import { tierPentruNumar } from "./continut";
 import { oSinguraPiesa } from "./redareUnica";
@@ -78,6 +79,8 @@ export interface Coleg {
   stoatUserId?: string | null;
   username?: string | null;
   roles: string[];
+  /** Cercul de nivel din jurul pozei (2 dec 2026). Lipsește la profilul privat și la un admin mai vechi. */
+  inel?: CheieInel | null;
 }
 
 const prenume = (n: string) => n.split(" ")[0];

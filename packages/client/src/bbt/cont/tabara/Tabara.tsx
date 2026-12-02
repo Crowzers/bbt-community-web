@@ -17,6 +17,7 @@ import { useLocation } from "@revolt/routing";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { BBT_SITE_URL } from "../../config";
+import { InelNivel } from "../../InelNivel";
 import { cerereCont } from "../../tokenBbt";
 import {
   inDesfasurare,
@@ -60,7 +61,6 @@ import {
   type OmTabara,
   IncarcaPiesaSesiunii,
   InlocuiesteFisierul,
-  numeScena,
 } from "./IncarcaPiesaSesiunii";
 import {
   type Pregatire,
@@ -1309,9 +1309,14 @@ function CardSesiune(props: {
   laIncarcat: () => void;
 }) {
   const s = () => props.s;
-  // „cu X”: producătorul executiv, cu numele de scenă dacă îl are. `formator` e rezerva pentru adminul mai vechi.
-  const cuCine = () =>
-    s().producator ? numeScena(s().producator!) : s().formator?.nume;
+  // „cu X”: producătorul executiv, cu numele de scenă, iar fără el doar prenumele (2 dec 2026, userul, ca pe site și în
+  // aplicație; până atunci numele întreg). `formator` e rezerva pentru adminul mai vechi.
+  const cuCine = () => {
+    const p = s().producator;
+    return p
+      ? p.numeAfisat?.trim() || p.numeComplet.trim().split(/\s+/)[0]
+      : s().formator?.nume;
+  };
   const deschideOmul = useDeschideOmul();
   // Piesa al cărei fișier se înlocuiește (26 nov 2026). Un singur panou deodată, ca la urcare.
   const [deInlocuit, setDeInlocuit] = createSignal<string | null>(null);
@@ -1420,19 +1425,26 @@ function CardSesiune(props: {
           >
             Colegii din studio
           </p>
+          {/* Fiecare om cu poza lângă nume și cercul nivelului în jurul ei (2 dec 2026, userul, ca pe site și în aplicație).
+              Înainte erau pastile doar cu numele. Cutia inelului e aceeași la toate nivelele, deci și Beginner ține locul. */}
           <div
             style={{
               display: "flex",
               "flex-wrap": "wrap",
-              gap: "6px",
+              "align-items": "center",
+              "column-gap": "12px",
+              "row-gap": "2px",
             }}
           >
             <For each={s().participants}>
               {({ participant: p }) => {
-                // Numele de scenă, ca pe site și în aplicație: așa se știu oamenii în studio. Din 25 nov 2026 pastila se
+                // Numele de scenă, ca pe site și în aplicație: așa se știu oamenii în studio. Din 25 nov 2026 omul se
                 // apasă (profilul scurt din Community, altfel cel de pe site); cine se poate deschide are textul îngroșat.
                 const eu = p.id === props.euId;
                 const sePoate = !eu && !!(p.stoatUserId || p.username);
+                const numeOm =
+                  p.numeAfisat?.trim() || p.numeComplet.split(" ")[0];
+                const nume = eu ? "Tu" : numeOm;
                 return (
                   <button
                     type="button"
@@ -1447,18 +1459,60 @@ function CardSesiune(props: {
                     }
                     style={{
                       all: "unset",
-                      padding: "3px 10px",
-                      "border-radius": "999px",
-                      background: C.fundal,
+                      display: "inline-flex",
+                      "align-items": "center",
+                      gap: "2px",
+                      "max-width": "100%",
                       color: sePoate ? C.text : C.stins,
                       "font-size": "14px",
                       "font-weight": sePoate ? 600 : 400,
                       cursor: sePoate ? "pointer" : "default",
                     }}
                   >
-                    {eu
-                      ? "Tu"
-                      : p.numeAfisat?.trim() || p.numeComplet.split(" ")[0]}
+                    <InelNivel cheie={p.inel} poza={28}>
+                      <Show
+                        when={p.avatarUrl}
+                        fallback={
+                          <span
+                            style={{
+                              width: "28px",
+                              height: "28px",
+                              "border-radius": "50%",
+                              background: C.negru,
+                              color: C.peNegru,
+                              display: "flex",
+                              "align-items": "center",
+                              "justify-content": "center",
+                              "font-size": "12px",
+                              "font-weight": 700,
+                            }}
+                          >
+                            {/* Din numele omului, nu din „Tu”: altfel poza ta ar purta un „T”. */}
+                            {(numeOm[0] ?? "?").toUpperCase()}
+                          </span>
+                        }
+                      >
+                        <img
+                          src={p.avatarUrl!}
+                          alt=""
+                          style={{
+                            width: "28px",
+                            height: "28px",
+                            "border-radius": "50%",
+                            "object-fit": "cover",
+                          }}
+                        />
+                      </Show>
+                    </InelNivel>
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        "text-overflow": "ellipsis",
+                        "white-space": "nowrap",
+                      }}
+                    >
+                      {nume}
+                    </span>
                   </button>
                 );
               }}
