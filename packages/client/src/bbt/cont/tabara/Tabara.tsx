@@ -162,6 +162,8 @@ interface Sesiune extends SesiunePentruUrcare {
    * n-o copieze. Lipsă = admin mai vechi: atunci butonul rămâne, iar serverul refuză cu motivul lui.
    */
   poateIncarca?: boolean;
+  /** De ce nu (3 dec 2026): doar producătorii încarcă, și doar de la începutul sesiunii până se termină tabăra. Lipsă = admin vechi. */
+  deCeNuPoateIncarca?: "doarProducatorii" | "neinceputa" | "terminata" | null;
   /** `false` = sesiune pe care omul din echipă doar o vede (29 nov 2026): fără încărcare și fără notiță. Lipsă = a mea. */
   aMea?: boolean;
   note: { content: string; updatedAt: string } | null;
@@ -1707,12 +1709,16 @@ function CardSesiune(props: {
         <Show
           when={props.deschis}
           fallback={
-            // Doar după ce începe sesiunea: înainte n-are ce piesă să existe (D3). Regula vine gata de la server.
+            // Doar producătorii, de la începutul sesiunii până se termină tabăra (3 dec 2026). Regula vine gata de la server.
             <Show
               when={s().poateIncarca !== false}
               fallback={
                 <p style={{ margin: 0, color: C.stins, "font-size": "14px" }}>
-                  Piesa se încarcă după ce începe sesiunea.
+                  {s().deCeNuPoateIncarca === "doarProducatorii"
+                    ? "Piesa o încarcă producătorii sesiunii."
+                    : s().deCeNuPoateIncarca === "terminata"
+                      ? "Tabăra s-a terminat, piesele nu se mai încarcă."
+                      : "Piesa se încarcă după ce începe sesiunea."}
                 </p>
               }
             >
