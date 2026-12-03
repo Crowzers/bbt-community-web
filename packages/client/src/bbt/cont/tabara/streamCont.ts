@@ -26,6 +26,10 @@ export function deschideStreamCont(
   let tacere: ReturnType<typeof setTimeout> | undefined;
   let esuari = 0;
   let inchis = false;
+  // ⚠️ La redeschidere se reia starea (3 dec 2026, ca site-ul și aplicația de PC). Playlistul își trimite pulsul ca
+  // comentariu (`: ping`), pe care EventSource nu-l arată, deci paza de tăcere reconectează la 50 de secunde. Un vot
+  // de Banger venit în secunda de reconectare se pierdea, iar barele rămâneau pe cifrele vechi până la următorul vot.
+  let aFostDeschis = false;
 
   const programeaza = () => {
     if (inchis || timer) return;
@@ -71,6 +75,8 @@ export function deschideStreamCont(
     es.onopen = () => {
       esuari = 0;
       atinge();
+      if (aFostDeschis) laMesaj();
+      aFostDeschis = true;
     };
     es.onmessage = (e) => {
       esuari = 0;
