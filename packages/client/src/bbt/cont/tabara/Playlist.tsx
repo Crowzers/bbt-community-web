@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createSignal, onCleanup } from "solid-js";
 
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
@@ -10,7 +10,15 @@ import type { CheieInel } from "../../nivele";
 import { PastilaRol } from "../CardOm";
 import { tierPentruNumar } from "./continut";
 import { oSinguraPiesa } from "./redareUnica";
-import { deschideStreamCont } from "./streamCont";
+import {
+  type StareVot,
+  AiVotat,
+  BareVot,
+  FereastraVot,
+  PastilaCeas,
+  RezultatVot,
+  useVotParty,
+} from "./VotParty";
 
 /**
  * BBT: fila „Piese” a taberei în hub (până pe 22 nov 2026 „Playlist”). Copia părții „Piese" din
@@ -21,11 +29,14 @@ import { deschideStreamCont } from "./streamCont";
  * știa din ce studio vine.
  *
  * Reguli păstrate dinadins:
- * - Votul de Banger e UNIC per tabără: mutat pe altă piesă, schimbă două piese deodată. Serverul
- *   întoarce contorul tuturor, deci le actualizăm pe toate dintr-odată.
- * - Votarea se închide după `dataEnd` (Big Banger-ul se îngheață prin cron).
+ * - Votul de Banger se dă DOAR la listening party (3 dec 2026): 10 minute de la „Pornește votul” din admin, cu starea
+ *   de la server (`VotParty.tsx`). Până atunci hub-ul își socotea singur „votul e închis” din `dataEnd`.
+ * - Votul e FINAL și UNIC per tabără: atingerea deschide o confirmare, iar după trimitere nu se mai mută și nu se mai
+ *   retrage. Serverul întoarce contorul tuturor pieselor.
+ * - Barele live apar doar după vot (P8): înainte omul alege piesa, nu clasamentul.
  * - Piesa ta (la care ai contribuit) nu o poți vota, dar o poți ascunde de pe profilurile publice.
- * - Live: orice urcare/vot/like de la altcineva emite un eveniment, iar noi recitim lista.
+ * - Live: orice urcare/vot/like de la altcineva, pornirea și închiderea votului emit un eveniment, iar noi recitim
+ *   lista și votul, pe același flux.
  */
 
 export interface AutorPiesa {
@@ -92,7 +103,10 @@ export const numeAutor = (p: {
 
 export function Playlist(props: {
   campId: string;
-  dataEnd: string;
+  /** Starea votului din `info`, până răspunde `vot-party`. Lipsă = admin mai vechi. */
+  stareVot?: StareVot;
+  /** Doar participanții votează; producătorul executiv și echipa văd votul (serverul cere înscrierea plătită). */
+  votant: boolean;
   initiale: Piesa[];
   /** Coperta de arătat: artwork-ul piesei sau, la piesele vechi, imaginea taberei. */
   coperta: (p: Piesa) => string | null;
@@ -102,7 +116,6 @@ export function Playlist(props: {
   const sesiune = useSesiune();
 
   const [piese, setPiese] = createSignal<Piesa[]>(props.initiale);
-  const votareInchisa = () => new Date(props.dataEnd) < new Date();
 
   async function reincarca() {
     try {
@@ -117,23 +130,106 @@ export function Playlist(props: {
     }
   }
 
-  onMount(() => {
-    // Tabăra nu se schimbă cât pagina e deschisă (alt id = altă montare), deci o citim o dată.
-    const campId = props.campId;
-    const flux = deschideStreamCont(
-      sesiune,
-      (bilet) =>
-        `/api/public/camps/${campId}/playlist/stream?token=${encodeURIComponent(bilet)}`,
-      reincarca,
-    );
-    onCleanup(() => flux.inchide());
+  // Tabăra nu se schimbă cât pagina e deschisă (alt id = altă montare). Fluxul playlistului îl ține votul și tot el
+  // reia lista, ca să nu fie două conexiuni.
+  const {
+    vot,
+    ramasMs,
+    reincarca: reiaVotul,
+  } = useVotParty({
+    campId: () => props.campId,
+    activ: () => true,
+    urmareste: () => true,
+    laSchimbare: reincarca,
   });
+  const stareVot = (): StareVot => vot()?.stare ?? props.stareVot ?? "nepornit";
+  const votulMeu = () =>
+    vot()?.votulMeu ?? piese().find((p) => p.votulMeu)?.id ?? null;
+  const titluVotat = () => {
+    const id = votulMeu();
+    return (
+      piese().find((p) => p.id === id)?.title ??
+      vot()?.piese.find((p) => p.id === id)?.titlu ??
+      ""
+    );
+  };
+  const [deVotat, setDeVotat] = createSignal<Piesa | null>(null);
 
   const schimba = (id: string, f: (p: Piesa) => Piesa) =>
     setPiese((l) => l.map((p) => (p.id === id ? f(p) : p)));
 
   return (
     <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+      <Show when={stareVot() === "deschis"}>
+        <Card
+          style={{
+            padding: "16px",
+            display: "flex",
+            "flex-direction": "column",
+            gap: "12px",
+          }}
+        >
+          <div
+            style={{ display: "flex", "align-items": "center", gap: "12px" }}
+          >
+            <p
+              style={{
+                margin: 0,
+                flex: 1,
+                color: C.text,
+                "font-size": "18px",
+                "font-weight": 700,
+              }}
+            >
+              Votul de Banger
+            </p>
+            <PastilaCeas ms={ramasMs()} />
+          </div>
+          <Show
+            when={!(props.votant && !votulMeu())}
+            fallback={
+              <p style={{ margin: 0, color: C.stins, "font-size": "16px" }}>
+                Alege piesa serii. Ai un singur vot și nu-l mai poți schimba.
+              </p>
+            }
+          >
+            <Show when={votulMeu()}>
+              <AiVotat titlu={titluVotat()} />
+            </Show>
+            <Show when={vot()}>{(v) => <BareVot vot={v()} />}</Show>
+          </Show>
+        </Card>
+      </Show>
+      <Show when={stareVot() === "inchis"}>
+        <div
+          style={{
+            padding: "18px",
+            "border-radius": "28px",
+            background: C.rozDeschis,
+            display: "flex",
+            "flex-direction": "column",
+            gap: "8px",
+          }}
+        >
+          <p
+            style={{
+              margin: 0,
+              color: C.text,
+              "font-size": "18px",
+              "font-weight": 700,
+            }}
+          >
+            Votul s-a închis
+          </p>
+          <RezultatVot
+            vot={vot()}
+            coperta={(songId, coverUrl) => {
+              const p = piese().find((x) => x.id === songId);
+              return coverUrl ?? (p ? props.coperta(p) : null);
+            }}
+          />
+        </div>
+      </Show>
       <p
         style={{
           margin: 0,
@@ -178,16 +274,14 @@ export function Playlist(props: {
             <CardPiesa
               piesa={p}
               coperta={props.coperta(p)}
-              votareInchisa={votareInchisa()}
-              laVot={(votulMeu, voturi) =>
-                setPiese((l) =>
-                  l.map((x) => ({
-                    ...x,
-                    nrVoturi: voturi[x.id] ?? 0,
-                    votulMeu: x.id === votulMeu,
-                  })),
-                )
+              votulMeu={votulMeu() === p.id}
+              poateVota={
+                stareVot() === "deschis" &&
+                props.votant &&
+                !votulMeu() &&
+                !p.ascunsa
               }
+              laAlege={() => setDeVotat(p)}
               laLike={(amDatLike, nrLikes) =>
                 schimba(p.id, (x) => ({ ...x, amDatLike, nrLikes }))
               }
@@ -196,6 +290,36 @@ export function Playlist(props: {
           )}
         </For>
       </Show>
+      <Show when={deVotat()}>
+        {(p) => (
+          <FereastraVot
+            piesa={{
+              id: p().id,
+              titlu: p().title,
+              coperta: props.coperta(p()),
+            }}
+            laInchidere={() => setDeVotat(null)}
+            laVotat={(r) => {
+              setDeVotat(null);
+              setPiese((l) =>
+                l.map((x) => ({
+                  ...x,
+                  nrVoturi: r.voturi[x.id] ?? 0,
+                  votulMeu: x.id === r.votulMeu,
+                })),
+              );
+              void reiaVotul();
+            }}
+            // 409: votase deja (de pe alt aparat sau de la laptopul echipei) ori votul s-a închis între timp. Fără
+            // eroare: pagina își reia starea și arată ce e adevărat acum.
+            laRefuzat={() => {
+              setDeVotat(null);
+              void reiaVotul();
+              void reincarca();
+            }}
+          />
+        )}
+      </Show>
     </div>
   );
 }
@@ -203,31 +327,17 @@ export function Playlist(props: {
 function CardPiesa(props: {
   piesa: Piesa;
   coperta: string | null;
-  votareInchisa: boolean;
-  laVot: (votulMeu: string | null, voturi: Record<string, number>) => void;
+  /** Piesa pe care a votat omul. */
+  votulMeu: boolean;
+  /** Votul e deschis, omul încă n-a votat și piesa e în concurs: butonul deschide confirmarea. */
+  poateVota: boolean;
+  laAlege: () => void;
   laLike: (amDatLike: boolean, nrLikes: number) => void;
   laAscuns: (ascunsa: boolean) => void;
 }) {
   const sesiune = useSesiune();
-  const [lucrez, setLucrez] = createSignal(false);
   const p = () => props.piesa;
   const membri = () => p().contributori ?? p().echipa ?? [];
-
-  async function voteaza() {
-    if (lucrez()) return;
-    setLucrez(true);
-    try {
-      const r = await cerereCont<{
-        votulMeu: string | null;
-        voturi: Record<string, number>;
-      }>(sesiune(), `/api/public/songs/${p().id}/vote`, { method: "POST" });
-      props.laVot(r.votulMeu, r.voturi);
-    } catch {
-      // votul rămâne cum era; nimic de afișat în plus
-    } finally {
-      setLucrez(false);
-    }
-  }
 
   async function like() {
     const inainte = { amDatLike: p().amDatLike, nrLikes: p().nrLikes };
@@ -413,49 +523,58 @@ function CardPiesa(props: {
           when={!p().esteEchipaMea}
           fallback={
             <span style={{ color: C.slab, "font-size": "14px" }}>
-              Piesa la care ai contribuit: nu o poți vota
+              Piesa ta, n-o poți vota
             </span>
           }
         >
           <Show
-            when={!props.votareInchisa}
+            when={!props.votulMeu}
             fallback={
-              <Show when={p().votulMeu}>
-                <span style={{ color: C.stins, "font-size": "14px" }}>
-                  Ai votat piesa asta ca Banger
-                </span>
-              </Show>
+              <span
+                style={{
+                  display: "inline-flex",
+                  "align-items": "center",
+                  gap: "6px",
+                  height: "34px",
+                  padding: "0 14px",
+                  "border-radius": "999px",
+                  background: C.camps,
+                  color: "#000",
+                  "font-size": "14px",
+                  "font-weight": 700,
+                }}
+              >
+                <Symbol size={14}>bolt</Symbol>
+                Votul tău
+              </span>
             }
           >
-            <button
-              type="button"
-              onClick={voteaza}
-              disabled={lucrez()}
-              title={
-                p().votulMeu
-                  ? "Apasă din nou ca să-ți retragi votul"
-                  : "Un singur vot de Banger pe tabără"
-              }
-              style={{
-                display: "inline-flex",
-                "align-items": "center",
-                gap: "6px",
-                height: "34px",
-                padding: "0 14px",
-                "border-radius": "999px",
-                border: "0",
-                background: p().votulMeu ? C.camps : C.fundal,
-                color: p().votulMeu ? "#000" : C.text,
-                "font-family": "inherit",
-                "font-size": "14px",
-                "font-weight": 700,
-                cursor: "pointer",
-                opacity: lucrez() ? 0.5 : 1,
-              }}
-            >
-              <Symbol size={14}>bolt</Symbol>
-              {p().votulMeu ? "Banger" : "Votează Banger"}
-            </button>
+            {/* Votul e final: butonul deschide confirmarea, nu votează pe loc. */}
+            <Show when={props.poateVota} fallback={<span />}>
+              <button
+                type="button"
+                onClick={() => props.laAlege()}
+                title="Un singur vot de Banger pe tabără, final"
+                style={{
+                  display: "inline-flex",
+                  "align-items": "center",
+                  gap: "6px",
+                  height: "34px",
+                  padding: "0 14px",
+                  "border-radius": "999px",
+                  border: "0",
+                  background: C.fundal,
+                  color: C.text,
+                  "font-family": "inherit",
+                  "font-size": "14px",
+                  "font-weight": 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Symbol size={14}>bolt</Symbol>
+                Votează Banger
+              </button>
+            </Show>
           </Show>
         </Show>
         <div style={{ display: "flex", "align-items": "center", gap: "6px" }}>

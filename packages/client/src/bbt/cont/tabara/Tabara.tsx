@@ -64,10 +64,10 @@ import {
 } from "./IncarcaPiesaSesiunii";
 import {
   type Pregatire,
+  BlocVot,
   CeIeiCuTine,
   CumAjungiBloc,
   PregatireaTa,
-  VotDeschis,
 } from "./InfoTabara";
 import {
   type Coleg,
@@ -77,6 +77,7 @@ import {
   numeAutor,
 } from "./Playlist";
 import { oSinguraPiesa } from "./redareUnica";
+import type { StareVot } from "./VotParty";
 
 /**
  * Cum apare un coleg de cameră: numele de scenă, iar cine n-are unul, doar prenumele. Aceeași regulă pe site, în aplicație
@@ -122,6 +123,11 @@ interface InfoTabara {
     navigare?: LinkuriNavigare | null;
     calendar?: CalendarTabara | null;
     ceIeiCuTine?: string[];
+    /**
+     * Votul de Banger, la listening party (3 dec 2026): 10 minute de la „Pornește votul” din admin. Starea vine gata de la
+     * server, ca hub-ul să nu-și scrie propria regulă de timp. `votBangerPanaLa` = închiderea, `null` cât n-a pornit.
+     */
+    votBangerStare?: StareVot;
     votBangerDeschis?: boolean;
     votBangerPanaLa?: string | null;
   };
@@ -442,7 +448,8 @@ export function Tabara(props: { id: string }) {
                   <Show when={!playlist.isLoading} fallback={<Incarcare />}>
                     <Playlist
                       campId={props.id}
-                      dataEnd={d().camp.dataEnd}
+                      stareVot={d().camp.votBangerStare}
+                      votant={(d().rol ?? "participant") === "participant"}
                       initiale={playlist.data ?? []}
                       coperta={(p) => copertaPiesei(p, d().camp)}
                       laSesiuni={() => setFila("sesiuni")}
@@ -848,7 +855,7 @@ function FilaMentor(props: { d: InfoTabara }) {
 }
 
 /**
- * Prima filă, cu blocurile variantei A de pe site (25 nov 2026) deasupra programului: votul după tabără, „Pregătirea ta”
+ * Prima filă, cu blocurile variantei A de pe site (25 nov 2026) deasupra programului: votul de la listening party, „Pregătirea ta”
  * și „Ce să iei cu tine” înainte, „Cum ajungi” până se termină. Colegii stau în cardul „Cazare” și în fila „Camera”.
  */
 function FilaInfo(props: { id: string; d: InfoTabara; laPiese: () => void }) {
@@ -866,9 +873,16 @@ function FilaInfo(props: { id: string; d: InfoTabara; laPiese: () => void }) {
 
   return (
     <div style={{ display: "flex", "flex-direction": "column", gap: "14px" }}>
-      <Show when={dupa() && c().votBangerDeschis}>
-        <VotDeschis panaLa={c().votBangerPanaLa} laPiese={props.laPiese} />
-      </Show>
+      <BlocVot
+        campId={props.id}
+        dataEnd={c().dataEnd}
+        stareInfo={c().votBangerStare}
+        votant={(props.d.rol ?? "participant") === "participant"}
+        coperta={(songId, coverUrl) =>
+          coverUrl ?? c().afisUrl ?? c().imgUrl ?? null
+        }
+        laPiese={props.laPiese}
+      />
       <Show when={inainte() && props.d.pregatire}>
         {(p) => (
           <PregatireaTa

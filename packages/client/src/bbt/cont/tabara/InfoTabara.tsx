@@ -1,4 +1,4 @@
-import { For, JSX, Show } from "solid-js";
+import { For, JSX, Match, Show, Switch } from "solid-js";
 
 import { useNavigate } from "@revolt/routing";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
@@ -8,6 +8,14 @@ import { ButonCalendar } from "../AdaugaInCalendar";
 import type { CalendarTabara, Moment } from "../calendarIcs";
 import type { LinkuriNavigare } from "../tipuri";
 import { Buton, C, Card } from "../ui";
+
+import {
+  type StareVot,
+  eZiuaParty,
+  PastilaCeas,
+  RezultatVot,
+  useVotParty,
+} from "./VotParty";
 
 /**
  * BBT: blocurile variantei A din fila de informații a taberei (25 nov 2026), copia comportamentului de pe site
@@ -44,9 +52,6 @@ const TITLU: JSX.CSSProperties = {
 const lei = (n: number) => `${n.toLocaleString("ro-RO")} lei`;
 const zi = (iso: string) =>
   new Date(iso).toLocaleDateString("ro-RO", { day: "numeric", month: "short" });
-/** „28 noiembrie”: data votului cu luna întreagă, ca pe site și în aplicație (revizorul hub-aplicație, 25 nov). */
-const ziCuLuna = (iso: string) =>
-  new Date(iso).toLocaleDateString("ro-RO", { day: "numeric", month: "long" });
 
 function Rand(props: {
   gata: boolean;
@@ -299,34 +304,82 @@ export function CeIeiCuTine(props: { lista: string[] }) {
   );
 }
 
-/** Votul de Banger, sus, cât e deschis după tabără. Butonul duce la fila „Piese”. */
-export function VotDeschis(props: {
-  panaLa?: string | null;
+/**
+ * Votul de Banger, sus în fila Info (3 dec 2026): se dă doar la listening party, 10 minute de la „Pornește votul”.
+ * Nepornit = doar în ziua party-ului, un rând despre cum se votează. Deschis = ceasul și drumul la piese. Închis =
+ * câștigătoarea. Starea vine de la server (`vot-party`, cu rezerva `votBangerStare` din `info`), ca pe site și în aplicație.
+ */
+export function BlocVot(props: {
+  campId: string;
+  dataEnd: string;
+  stareInfo?: StareVot;
+  /** Doar participanții votează; producătorul executiv și echipa doar văd. */
+  votant: boolean;
+  coperta: (songId: string, coverUrl: string | null) => string | null;
   laPiese: () => void;
 }) {
+  const dinInfo = () => props.stareInfo ?? "nepornit";
+  const ziuaParty = () => eZiuaParty(props.dataEnd);
+  // O tabără veche, fără vot pornit, nu cere nimic. Votul închis se citește o dată (câștigătoarea nu se mai schimbă).
+  const activ = () => dinInfo() !== "nepornit" || ziuaParty();
+  const { vot, ramasMs } = useVotParty({
+    campId: () => props.campId,
+    activ,
+    urmareste: () => activ() && dinInfo() !== "inchis",
+  });
+  const stare = () => vot()?.stare ?? dinInfo();
+  const votat = () => vot()?.piese.find((p) => p.id === vot()?.votulMeu);
+  const poateVota = () => props.votant && !votat();
+
+  const bloc: JSX.CSSProperties = {
+    "border-radius": "28px",
+    background: C.rozDeschis,
+    padding: "18px",
+    display: "flex",
+    "flex-direction": "column",
+    gap: "8px",
+  };
+
   return (
-    <div
-      style={{
-        "border-radius": "28px",
-        background: C.rozDeschis,
-        padding: "18px",
-        display: "flex",
-        "flex-direction": "column",
-        gap: "8px",
-      }}
-    >
-      <p style={{ ...TITLU, margin: 0 }}>Votează Bangerul taberei</p>
-      <Show when={props.panaLa}>
-        <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
-          Votul e deschis până pe {ziCuLuna(props.panaLa!)}. Alege piesa care
-          ți-a rămas în cap.
-        </p>
-      </Show>
-      <div style={{ display: "flex" }}>
-        <Buton piele="roz" onClick={() => props.laPiese()}>
-          Mergi la piese
-        </Buton>
-      </div>
-    </div>
+    <Switch>
+      <Match when={stare() === "nepornit" && ziuaParty()}>
+        <div style={bloc}>
+          <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
+            Votul de Banger se dă la listening party: 10 minute, după ce
+            ascultați toate piesele.
+          </p>
+        </div>
+      </Match>
+      <Match when={stare() === "deschis"}>
+        <div style={bloc}>
+          <div
+            style={{ display: "flex", "align-items": "center", gap: "12px" }}
+          >
+            <p style={{ ...TITLU, margin: 0, flex: 1 }}>
+              Votul de Banger a pornit
+            </p>
+            <PastilaCeas ms={ramasMs()} />
+          </div>
+          <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
+            {votat()
+              ? `Ai votat „${votat()!.titlu}”.`
+              : poateVota()
+                ? "Alege piesa serii. Ai un singur vot și nu-l mai poți schimba."
+                : "Voturile se văd live la piese."}
+          </p>
+          <div style={{ display: "flex" }}>
+            <Buton piele="roz" onClick={() => props.laPiese()}>
+              {poateVota() ? "Votează acum" : "Vezi cum stă votul"}
+            </Buton>
+          </div>
+        </div>
+      </Match>
+      <Match when={stare() === "inchis"}>
+        <div style={bloc}>
+          <p style={{ ...TITLU, margin: 0 }}>Votul s-a închis</p>
+          <RezultatVot vot={vot()} coperta={props.coperta} />
+        </div>
+      </Match>
+    </Switch>
   );
 }
