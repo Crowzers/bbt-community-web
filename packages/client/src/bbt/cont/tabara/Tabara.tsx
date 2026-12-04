@@ -157,6 +157,8 @@ interface Sesiune extends SesiunePentruUrcare {
   formator: { id: string; nume: string } | null;
   /** Producătorul executiv (22 nov 2026): intră singur printre autorii piesei sesiunii, ca membrii ei. */
   producator?: OmTabara | null;
+  /** Toți producătorii executivi ai sesiunii (4 dec 2026). Lipsă = admin mai vechi: atunci doar `producator`. */
+  producatori?: OmTabara[];
   /**
    * Sesiunea a început, deci i se poate încărca piesa (D3). Regula o calculează serverul, ca site-ul, hub-ul și aplicația să
    * n-o copieze. Lipsă = admin mai vechi: atunci butonul rămâne, iar serverul refuză cu motivul lui.
@@ -1325,14 +1327,19 @@ function CardSesiune(props: {
   laIncarcat: () => void;
 }) {
   const s = () => props.s;
-  // „cu X”: producătorul executiv, cu numele de scenă, iar fără el doar prenumele (2 dec 2026, userul, ca pe site și în
-  // aplicație; până atunci numele întreg). `formator` e rezerva pentru adminul mai vechi.
-  const cuCine = () => {
-    const p = s().producator;
-    return p
-      ? p.numeAfisat?.trim() || p.numeComplet.trim().split(/\s+/)[0]
+  // „cu X”: producătorii executivi, cu numele de scenă, iar fără el doar prenumele (2 dec 2026, userul, ca pe site și în
+  // aplicație; până atunci numele întreg), „cu X și Y” când sunt mai mulți (4 dec 2026). `formator` e rezerva pentru
+  // adminul mai vechi.
+  const producatori = () =>
+    s().producatori ?? (s().producator ? [s().producator!] : []);
+  const numeScurt = (p: OmTabara) =>
+    p.numeAfisat?.trim() ||
+    p.numeComplet.trim().split(/\s+/)[0] ||
+    p.numeComplet;
+  const cuCine = () =>
+    producatori().length > 0
+      ? producatori().map(numeScurt).join(", ")
       : s().formator?.nume;
-  };
   const deschideOmul = useDeschideOmul();
   // Piesa al cărei fișier se înlocuiește (26 nov 2026). Un singur panou deodată, ca la urcare.
   const [deInlocuit, setDeInlocuit] = createSignal<string | null>(null);
@@ -1369,19 +1376,16 @@ function CardSesiune(props: {
             >
               {/* Producătorul se apasă (25 nov 2026), ca oamenii sesiunii; formatorul vechi n-are profil, rămâne text. */}
               cu{" "}
-              <Show when={s().producator} fallback={cuCine()}>
-                {(p) => (
-                  <NumeOameni
-                    oameni={[
-                      {
-                        id: p().id,
-                        nume: cuCine() ?? "",
-                        stoatUserId: p().stoatUserId,
-                        username: p().username,
-                      },
-                    ]}
-                  />
-                )}
+              <Show when={producatori().length > 0} fallback={cuCine()}>
+                <NumeOameni
+                  si="și"
+                  oameni={producatori().map((p) => ({
+                    id: p.id,
+                    nume: numeScurt(p),
+                    stoatUserId: p.stoatUserId,
+                    username: p.username,
+                  }))}
+                />
               </Show>
             </p>
           </Show>
@@ -1747,7 +1751,7 @@ function CardSesiune(props: {
             colegiSesiune={s().participants.map(
               ({ participant }) => participant,
             )}
-            producator={s().producator ?? null}
+            producatori={producatori()}
             oameniTabara={props.participanti}
             euId={props.euId}
             laIncarcat={() => props.laIncarcat()}

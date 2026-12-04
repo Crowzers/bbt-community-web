@@ -229,13 +229,17 @@ export function CardOm(props: { om: OmCard }) {
  * Numele unor oameni în text, despărțite de virgulă („cu Mihai, Vlad”, colegii din sesiune). Cine se poate deschide e
  * îngroșat și se apasă (25 nov 2026, ca pe site); restul rămâne text. `eu` = id-ul omului din cont, scris „tu”, fără click.
  */
-export function NumeOameni(props: { oameni: OmCard[]; eu?: string }) {
+export function NumeOameni(props: { oameni: OmCard[]; eu?: string; si?: string }) {
   const deschide = useDeschideOmul();
   return (
     <For each={props.oameni}>
       {(om, i) => (
         <>
-          {i() > 0 && ", "}
+          {/* `si` (4 dec 2026): „cu FRAXU și Nomad” la producătorii executivi; restul listelor rămân cu virgulă. */}
+          {i() > 0 &&
+            (props.si && i() === props.oameni.length - 1
+              ? ` ${props.si} `
+              : ", ")}
           <Show
             when={om.id !== props.eu && (om.stoatUserId || om.username)}
             fallback={<>{om.id === props.eu ? "tu" : om.nume}</>}

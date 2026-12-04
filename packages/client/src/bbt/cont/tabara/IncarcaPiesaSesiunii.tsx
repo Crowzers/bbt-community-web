@@ -177,7 +177,8 @@ export function IncarcaPiesaSesiunii(props: {
   campId: string;
   sesiune: { id: string; numar: number; studio: number };
   colegiSesiune: OmTabara[];
-  producator: OmTabara | null;
+  /** Producătorii executivi ai sesiunii (listă din 4 dec 2026). */
+  producatori: OmTabara[];
   oameniTabara: OmTabara[];
   euId: string;
   laIncarcat: () => void;
@@ -288,7 +289,7 @@ export function IncarcaPiesaSesiunii(props: {
     for (const o of [
       ...props.oameniTabara,
       ...props.colegiSesiune,
-      ...(props.producator ? [props.producator] : []),
+      ...props.producatori,
     ])
       if (!m.has(o.id)) m.set(o.id, o);
     return m;
@@ -297,9 +298,18 @@ export function IncarcaPiesaSesiunii(props: {
     () =>
       new Set([
         ...props.colegiSesiune.map((c) => c.id),
-        ...(props.producator ? [props.producator.id] : []),
+        ...props.producatori.map((p) => p.id),
       ]),
   );
+  // Mai mulți executivi (4 dec 2026, userul: „se selectează la upload per piesă care din produceri au participat”): stau
+  // deoparte, ca bife NEBIFATE, și omul alege care au lucrat la piesa asta. Cu unul singur rămâne ca înainte, trecut
+  // automat (D4). Cel care încarcă nu apare printre bife: e oricum autor („Tu”). Ca pe site și în aplicație.
+  const deBifat = createMemo(() =>
+    props.producatori.length > 1
+      ? props.producatori.filter((p) => p.id !== props.euId)
+      : [],
+  );
+  const bifabili = createMemo(() => new Set(deBifat().map((p) => p.id)));
   // Omul curent e mereu printre autori; colegii și producătorul se pot scoate. Citiți o dată, la deschidere: o recitire a
   // sesiunilor cât formularul e deschis n-ar trebui să pună înapoi pe cine omul a scos cu ×.
   const [alesi, setAlesi] = createSignal<string[]>(
@@ -307,7 +317,7 @@ export function IncarcaPiesaSesiunii(props: {
       [
         props.euId,
         ...props.colegiSesiune.map((c) => c.id),
-        ...(props.producator ? [props.producator.id] : []),
+        ...(props.producatori.length === 1 ? [props.producatori[0].id] : []),
       ].filter((v, i, a) => v && a.indexOf(v) === i),
     ),
   );
@@ -783,6 +793,47 @@ export function IncarcaPiesaSesiunii(props: {
         />
       </div>
 
+      {/* ── Producătorii executivi, când sunt mai mulți: se bifează doar cei care au lucrat la piesă (4 dec 2026). */}
+      <Show when={deBifat().length > 0}>
+        <div>
+          <TitluParte>Care producători executivi au lucrat la piesă?</TitluParte>
+          <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px" }}>
+            <For each={deBifat()}>
+              {(om) => {
+                const bifat = () => alesi().includes(om.id);
+                return (
+                  <button
+                    type="button"
+                    aria-pressed={bifat()}
+                    onClick={() => comutaAutor(om.id)}
+                    style={{
+                      display: "inline-flex",
+                      "align-items": "center",
+                      gap: "8px",
+                      padding: "2px 12px 2px 2px",
+                      "border-radius": "999px",
+                      border: `2px solid ${bifat() ? C.lilaDeschis : C.linie}`,
+                      background: bifat() ? C.lilaDeschis : "transparent",
+                      color: bifat() ? C.negru : C.text,
+                      "font-size": "14px",
+                      "font-weight": 600,
+                      "font-family": "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Bulina om={om} />
+                    {numeScena(om)}
+                    <Show when={bifat()}>
+                      <Symbol size={14}>check</Symbol>
+                    </Show>
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+        </div>
+      </Show>
+
       {/* ── Autorii */}
       <div>
         <TitluParte>Cine a lucrat la piesă</TitluParte>
@@ -794,7 +845,7 @@ export function IncarcaPiesaSesiunii(props: {
             "margin-bottom": "10px",
           }}
         >
-          <For each={alesi()}>
+          <For each={alesi().filter((id) => !bifabili().has(id))}>
             {(id) => {
               const om = () => toti().get(id);
               const eu = id === props.euId;
@@ -981,8 +1032,9 @@ export function IncarcaPiesaSesiunii(props: {
           </Show>
         </div>
         <p style={{ margin: "8px 0 0", color: C.stins, "font-size": "14px" }}>
-          Colegii din sesiune și producătorul sunt trecuți deja. Scoate-l pe
-          cine n-a lucrat la piesa asta.
+          {deBifat().length > 0
+            ? "Colegii din sesiune sunt trecuți deja. Scoate-l pe cine n-a lucrat la piesa asta."
+            : "Colegii din sesiune și producătorul sunt trecuți deja. Scoate-l pe cine n-a lucrat la piesa asta."}
         </p>
       </div>
 
