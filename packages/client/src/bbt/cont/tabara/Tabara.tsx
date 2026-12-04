@@ -1678,7 +1678,7 @@ function CardSesiune(props: {
                   </Show>
                 </p>
               </div>
-              {/* Varianta greșită se repară pe piesă, nu cu o piesă nouă lângă ea (26 nov 2026). Doar autorii, doar în tabără. */}
+              {/* Varianta greșită se repară pe piesă, nu cu o piesă nouă lângă ea (26 nov 2026). Doar producătorii executivi ai sesiunii (5 dec 2026), doar în tabără. */}
               <Show
                 when={p.poateInlocui && !props.deschis && deInlocuit() !== p.id}
               >
@@ -1719,7 +1719,7 @@ function CardSesiune(props: {
               fallback={
                 <p style={{ margin: 0, color: C.stins, "font-size": "14px" }}>
                   {s().deCeNuPoateIncarca === "doarProducatorii"
-                    ? "Piesa o încarcă producătorii sesiunii."
+                    ? "Piesa o încarcă producătorii executivi ai sesiunii."
                     : s().deCeNuPoateIncarca === "terminata"
                       ? "Tabăra s-a terminat, piesele nu se mai încarcă."
                       : "Piesele se încarcă de când începe tabăra."}

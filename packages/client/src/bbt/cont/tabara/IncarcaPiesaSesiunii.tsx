@@ -1456,7 +1456,7 @@ function ZonaMp3(props: {
 /**
  * BBT: „Înlocuiește fișierul” (26 nov 2026), deschis din cardul sesiunii sub piesa cu varianta greșită. Comportamentul e al
  * site-ului (`my-camp/[id]/InlocuiesteFisierul.tsx`) și al aplicației (`FoaieInlocuiestePiesa`); codul e scris aici de la zero.
- * Alt MP3 pe ACEEAȘI piesă: titlul, artwork-ul, autorii, like-urile și voturile rămân. Regula (doar autorii, doar până se
+ * Alt MP3 pe ACEEAȘI piesă: titlul, artwork-ul, autorii, like-urile și voturile rămân. Regula (doar producătorii executivi ai sesiunii, doar până se
  * termină tabăra) e pe server, iar butonul apare doar când serverul trimite `poateInlocui`.
  */
 export function InlocuiesteFisierul(props: {
