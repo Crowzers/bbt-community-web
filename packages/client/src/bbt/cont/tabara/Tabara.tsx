@@ -1713,7 +1713,7 @@ function CardSesiune(props: {
         <Show
           when={props.deschis}
           fallback={
-            // Doar producătorii, de la începutul sesiunii până se termină tabăra (3 dec 2026). Regula vine gata de la server.
+            // Doar producătorii, de la începutul taberei până la 03:00 după ultima zi (4 dec 2026). Regula vine gata de la server.
             <Show
               when={s().poateIncarca !== false}
               fallback={
@@ -1722,7 +1722,7 @@ function CardSesiune(props: {
                     ? "Piesa o încarcă producătorii sesiunii."
                     : s().deCeNuPoateIncarca === "terminata"
                       ? "Tabăra s-a terminat, piesele nu se mai încarcă."
-                      : "Piesa se încarcă după ce începe sesiunea."}
+                      : "Piesele se încarcă de când începe tabăra."}
                 </p>
               }
             >
