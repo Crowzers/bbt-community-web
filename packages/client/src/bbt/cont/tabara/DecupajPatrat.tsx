@@ -13,8 +13,8 @@ import { C } from "../ui";
 
 /**
  * BBT: decupajul pătrat al artwork-ului (22 nov 2026), ca pe site (`website/src/components/DecupajPatrat.tsx`): tragi ca să
- * încadrezi, ciupești, rotești rotița sau folosești bara ca să mărești. Iese un JPEG de `latura` × `latura` (1400, calitate
- * 0,9). Design: `admin/docs/plans/2026-11-22-piesa-sesiunii-artwork-design.md`, D9.
+ * încadrezi, ciupești, rotești rotița sau folosești bara ca să mărești. Iese un JPEG de `latura` × `latura` (1400), de cel
+ * mult 500 KB (`jpegUsor`). Design: `admin/docs/plans/2026-11-22-piesa-sesiunii-artwork-design.md`, D9.
  *
  * De ce în browser și nu pe server: adminul n-are `sharp`, iar pătratul îl alege omul, nu un algoritm. Serverul doar verifică
  * că a primit un pătrat de cel puțin 600 px.
@@ -24,6 +24,25 @@ import { C } from "../ui";
  *
  * ⚠️ Fișierul se citește o singură dată: pentru altă poză, părintele montează decupajul din nou (`<Show keyed>`).
  */
+/**
+ * Cât cântărește cel mult coperta urcată (4 dec 2026, userul: „dacă nu e net bun, nu se mai încarcă niciodată”). Pe 1400 ×
+ * 1400 o poză obișnuită iese la 300-500 KB la calitatea 0,85, dar una de noapte, cu mult zgomot, trece de 1 MB. Peste prag
+ * coborâm calitatea în trepte, nu latura: coperta apare mare pe ecranul de party. Aceleași trepte ca în aplicație
+ * (`mobil/src/cont/artwork.ts`).
+ */
+const MAX_OCTETI = 500 * 1024;
+const CALITATI = [0.85, 0.75, 0.65, 0.55];
+
+/** JPEG-ul pânzei, la prima calitate care încape sub `MAX_OCTETI` (sau la cea mai mică, dacă niciuna nu încape). */
+async function jpegUsor(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  let blob: Blob | null = null;
+  for (const calitate of CALITATI) {
+    blob = await new Promise<Blob | null>((gata) => canvas.toBlob(gata, "image/jpeg", calitate));
+    if (!blob || blob.size <= MAX_OCTETI) break;
+  }
+  return blob;
+}
+
 export function DecupajPatrat(props: {
   fisier: Blob;
   laGata: (rezultat: Blob) => void;
@@ -142,7 +161,7 @@ export function DecupajPatrat(props: {
     });
   });
 
-  function foloseste() {
+  async function foloseste() {
     const n = nat();
     if (!imagine || !n) return;
     const latura = props.latura ?? 1400;
@@ -163,14 +182,9 @@ export function DecupajPatrat(props: {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, latura, latura);
     ctx.drawImage(imagine, sx, sy, sl, sl, 0, 0, latura, latura);
-    canvas.toBlob(
-      (b) => {
-        setLucreaza(false);
-        if (b) props.laGata(b);
-      },
-      "image/jpeg",
-      0.9,
-    );
+    const b = await jpegUsor(canvas);
+    setLucreaza(false);
+    if (b) props.laGata(b);
   }
 
   return (
