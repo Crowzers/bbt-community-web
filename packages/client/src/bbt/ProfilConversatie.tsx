@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { useQuery } from "@tanstack/solid-query";
 import { Channel, User } from "stoat.js";
@@ -9,6 +9,7 @@ import { Avatar } from "@revolt/ui";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { BBT_ADMIN_URL } from "./config";
+import { PozaMare } from "./PozaMare";
 
 /**
  * BBT: profilul omului cu care vorbești, în dreapta conversației (23a, 30 oct 2026). Deschis din start pe desktop;
@@ -79,6 +80,7 @@ export function ProfilConversatie(props: { user: User; channel: Channel }) {
   );
 
   const online = () => props.user.online && props.user.presence !== "Invisible";
+  const [pozaMare, setPozaMare] = createSignal(false);
 
   return (
     <div
@@ -95,12 +97,45 @@ export function ProfilConversatie(props: { user: User; channel: Channel }) {
         "font-family": "Inter, sans-serif",
       }}
     >
-      <Avatar
-        size={80}
-        src={props.user.animatedAvatarURL}
-        fallback={props.user.displayName}
-        fallbackBackground
-      />
+      {/* Click pe poză: o deschide mare, ca în mini-profil (`PozaMare`, 4 dec 2026). Fără poză pusă, nimic. */}
+      <span
+        role={props.user.avatar ? "button" : undefined}
+        aria-label={
+          props.user.avatar
+            ? `Vezi poza lui ${props.user.displayName}`
+            : undefined
+        }
+        tabIndex={props.user.avatar ? 0 : undefined}
+        onClick={() => props.user.avatar && setPozaMare(true)}
+        onKeyDown={(e) => {
+          if (!props.user.avatar || (e.key !== "Enter" && e.key !== " "))
+            return;
+          e.preventDefault();
+          setPozaMare(true);
+        }}
+        style={{
+          display: "block",
+          "border-radius": "50%",
+          cursor: props.user.avatar ? "zoom-in" : undefined,
+        }}
+      >
+        <Avatar
+          size={80}
+          src={props.user.animatedAvatarURL}
+          fallback={props.user.displayName}
+          fallbackBackground
+        />
+      </span>
+      <Show when={pozaMare() && props.user.avatar}>
+        {(avatar) => (
+          <PozaMare
+            url={avatar().originalUrl}
+            nume={props.user.displayName}
+            username={props.user.username}
+            onClose={() => setPozaMare(false)}
+          />
+        )}
+      </Show>
       <div style={{ "text-align": "center" }}>
         <p
           style={{
@@ -229,7 +264,11 @@ export function ProfilConversatie(props: { user: User; channel: Channel }) {
                     {f.filename ?? "Fișier"}
                   </span>
                   <span
-                    style={{ color: STINS, "flex-shrink": 0, "font-size": "13px" }}
+                    style={{
+                      color: STINS,
+                      "flex-shrink": 0,
+                      "font-size": "13px",
+                    }}
                   >
                     {f.humanReadableSize}
                   </span>

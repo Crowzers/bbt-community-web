@@ -14,6 +14,7 @@ import { HartaNivele } from "./HartaNivele";
 import { InelNivel } from "./InelNivel";
 import { formatXp, nivelPentruScor } from "./nivele";
 import { type UltimaPiesa, PiesaProfil } from "./PiesaProfil";
+import { PozaMare } from "./PozaMare";
 import { trimiteCererea } from "./relatii";
 
 /**
@@ -144,6 +145,9 @@ export function MiniProfilBBT(props: {
 
   // Harta nivelelor ia locul cardului, în același popover / aceeași foaie (vezi `HartaNivele.tsx`).
   const [vedeHarta, setVedeHarta] = createSignal(false);
+  const [pozaMare, setPozaMare] = createSignal(false);
+  // La întoarcerea din poza mare, inelul își ia animația de la capăt (ca în aplicație).
+  const [redaInel, setRedaInel] = createSignal(0);
 
   return (
     <Switch>
@@ -215,6 +219,7 @@ export function MiniProfilBBT(props: {
                   }
                   poza={64}
                   animat
+                  reda={redaInel()}
                   disc
                   fundal={FUNDAL}
                   style={{
@@ -225,13 +230,58 @@ export function MiniProfilBBT(props: {
                     cursor: "pointer",
                   }}
                 >
-                  <Avatar
-                    src={props.user.animatedAvatarURL}
-                    fallback={nume()}
-                    fallbackBackground
-                    size={64}
-                  />
+                  {/* Click pe poză: o deschide mare (`PozaMare`, varianta A, 4 dec 2026). Oprit aici, ca inelul să nu
+                    repornească sub poza mare; o ia de la capăt la închidere (`redaInel`). Fără poză pusă de om, click-ul ajunge la inel
+                    și îi reia animația, ca înainte. */}
+                  <span
+                    role={props.user.avatar ? "button" : undefined}
+                    aria-label={
+                      props.user.avatar
+                        ? `Vezi poza lui ${nume() ?? ""}`
+                        : undefined
+                    }
+                    tabIndex={props.user.avatar ? 0 : undefined}
+                    onClick={(e) => {
+                      if (!props.user.avatar) return;
+                      e.stopPropagation();
+                      setPozaMare(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        !props.user.avatar ||
+                        (e.key !== "Enter" && e.key !== " ")
+                      )
+                        return;
+                      e.preventDefault();
+                      setPozaMare(true);
+                    }}
+                    style={{
+                      display: "block",
+                      "border-radius": "50%",
+                      cursor: props.user.avatar ? "zoom-in" : "pointer",
+                    }}
+                  >
+                    <Avatar
+                      src={props.user.animatedAvatarURL}
+                      fallback={nume()}
+                      fallbackBackground
+                      size={64}
+                    />
+                  </span>
                 </InelNivel>
+                <Show when={pozaMare() && props.user.avatar}>
+                  {(avatar) => (
+                    <PozaMare
+                      url={avatar().originalUrl}
+                      nume={nume() ?? props.user.username}
+                      username={p().username}
+                      onClose={() => {
+                        setPozaMare(false);
+                        setRedaInel((n) => n + 1);
+                      }}
+                    />
+                  )}
+                </Show>
 
                 <div
                   style={{

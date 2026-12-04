@@ -148,6 +148,11 @@ export type PropsInel = {
    * pozei o ia de la capăt. În liste rămâne `false`: nicio mișcare acolo (decizia 2).
    */
   animat?: boolean;
+  /**
+   * Crește când animația trebuie luată de la capăt fără click pe inel: la întoarcerea din poza mare (`PozaMare`,
+   * 4 dec 2026), ca `reda` din `InelNivel` al aplicației.
+   */
+  reda?: number;
   /** Culoarea discului de sub inel (`disc`). Implicit albul foii. */
   fundal?: string;
   /**
@@ -217,6 +222,16 @@ export function InelNivel(props: PropsInel) {
       (cheie, inainte) => {
         if (props.animat && cheie && cheie !== inainte) queueMicrotask(reda);
       },
+    ),
+  );
+
+  createEffect(
+    on(
+      () => props.reda,
+      (n) => {
+        if (n) queueMicrotask(reda);
+      },
+      { defer: true },
     ),
   );
 
