@@ -77,6 +77,7 @@ import {
   numeAutor,
 } from "./Playlist";
 import { oSinguraPiesa } from "./redareUnica";
+import { SesiuneExtra } from "./SesiuneExtra";
 import type { StareVot } from "./VotParty";
 
 /**
@@ -172,7 +173,17 @@ interface Sesiune extends SesiunePentruUrcare {
   aMea?: boolean;
   note: { content: string; updatedAt: string } | null;
   participants: { participant: Coleg }[];
+  /**
+   * Sesiune extra (6 dec 2026): creată de un producător executiv în afara orarului, doar cu oamenii. Are `numar = 0`, ora
+   * = momentul creării și studioul celui care a creat-o, deci niciunul nu se arată. `titlu` = numele dat de el, opțional.
+   * Lipsă = admin vechi = sesiune din orar.
+   */
+  extra?: boolean;
+  titlu?: string | null;
 }
+
+/** Numele sesiunii extra: cel dat de executiv, altfel „Sesiune extra” (ca pe site). */
+const numeExtra = (s: Sesiune) => s.titlu?.trim() || "Sesiune extra";
 
 /** Artwork-ul piesei; piesele de dinainte de 22 nov 2026 n-au, și cad pe afișul sau coperta taberei, ca pe site. */
 const copertaPiesei = (p: Piesa, camp: InfoTabara["camp"]) =>
@@ -449,6 +460,7 @@ export function Tabara(props: { id: string }) {
                     echipaBBT={d().echipaBBT ?? []}
                     coperta={(p) => copertaPiesei(p, d().camp)}
                     laIncarcat={() => void playlist.refetch()}
+                    laSesiuneNoua={() => void sesiuni.refetch()}
                   />
                 </Match>
                 <Match when={fila() === "piese"}>
@@ -1246,6 +1258,8 @@ function FilaSesiuni(props: {
   echipaBBT: Coleg[];
   coperta: (p: Piesa) => string | null;
   laIncarcat: () => void;
+  /** O sesiune extra tocmai creată: lista sesiunilor se recitește, ca ea să apară pe loc. */
+  laSesiuneNoua: () => void;
 }) {
   // Un singur formular deschis odată, pe cardul sesiunii lui (D2): piesa se încarcă din sesiunea în care s-a lucrat.
   const [formular, setFormular] = createSignal<string | null>(null);
@@ -1274,9 +1288,23 @@ function FilaSesiuni(props: {
     void audio.play().catch(() => setCantaId(null));
   };
 
+  // După oră, ca pe site: sesiunea extra (numărul 0, ora = momentul creării) stă unde s-a lucrat, nu prima în listă,
+  // cum ar fi venit după numărul din orar. Cele fără oră (generate, cu anul 1970) rămân la coadă, ca pe site.
+  const cheieOra = (x: { startTime: string }) => {
+    const t = new Date(x.startTime).getTime();
+    return new Date(t).getFullYear() < 2000 ? Number.MAX_SAFE_INTEGER : t;
+  };
+  const inOrdine = () =>
+    [...props.sesiuni].sort((a, b) => cheieOra(a) - cheieOra(b));
+
   return (
     <Show when={!props.incarc} fallback={<Incarcare />}>
       <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+        {/* Executivul taberei își face singur o sesiune extra (6 dec 2026). Stă deasupra și când n-are încă nicio sesiune. */}
+        <SesiuneExtra
+          campId={props.id}
+          laCreata={() => props.laSesiuneNoua()}
+        />
         <Show
           when={props.sesiuni.length}
           fallback={
@@ -1286,7 +1314,7 @@ function FilaSesiuni(props: {
             />
           }
         >
-          <For each={props.sesiuni}>
+          <For each={inOrdine()}>
             {(s) => (
               <CardSesiune
                 s={s}
@@ -1369,8 +1397,9 @@ function CardSesiune(props: {
         }}
       >
         <div>
+          {/* Sesiunea extra (6 dec 2026) n-are loc în orar: numele ei în locul numărului, fără studio, oră și loc. */}
           <p style={{ margin: 0, color: C.text, "font-weight": 700 }}>
-            Sesiunea {s().numar}
+            {s().extra ? numeExtra(s()) : `Sesiunea ${s().numar}`}
           </p>
           <Show when={cuCine()}>
             <p
@@ -1396,50 +1425,58 @@ function CardSesiune(props: {
             </p>
           </Show>
         </div>
-        <span
+        {/* La sesiunea extra, „Sesiune extra” ține locul studioului, ca pe site în coloana orei. Fără nume dat, titlul
+            spune deja asta și eticheta ar fi fost aceeași de două ori. */}
+        <Show when={!s().extra || s().titlu?.trim()}>
+          <span
+            style={{
+              "align-self": "flex-start",
+              padding: "3px 10px",
+              "border-radius": "999px",
+              background: C.fundal,
+              color: C.stins,
+              "font-size": "14px",
+              "font-weight": 600,
+              "white-space": "nowrap",
+            }}
+          >
+            {s().extra ? "Sesiune extra" : `Studio ${s().studio.numar}`}
+          </span>
+        </Show>
+      </div>
+      <Show when={!s().extra}>
+        <div
           style={{
-            "align-self": "flex-start",
-            padding: "3px 10px",
-            "border-radius": "999px",
-            background: C.fundal,
+            display: "flex",
+            "flex-wrap": "wrap",
+            gap: "4px 14px",
             color: C.stins,
             "font-size": "14px",
-            "font-weight": 600,
           }}
         >
-          Studio {s().studio.numar}
-        </span>
-      </div>
-      <div
-        style={{
-          display: "flex",
-          "flex-wrap": "wrap",
-          gap: "4px 14px",
-          color: C.stins,
-          "font-size": "14px",
-        }}
-      >
-        <span
-          style={{
-            display: "inline-flex",
-            "align-items": "center",
-            gap: "6px",
-          }}
-        >
-          <Symbol size={14}>schedule</Symbol>
-          {ziScurta(s().startTime)} · {ora(s().startTime)} - {ora(s().endTime)}
-        </span>
-        <span
-          style={{
-            display: "inline-flex",
-            "align-items": "center",
-            gap: "6px",
-          }}
-        >
-          <Symbol size={14}>location_on</Symbol>
-          {s().studio.locatie}
-        </span>
-      </div>
+          <span
+            style={{
+              display: "inline-flex",
+              "align-items": "center",
+              gap: "6px",
+            }}
+          >
+            <Symbol size={14}>schedule</Symbol>
+            {ziScurta(s().startTime)} · {ora(s().startTime)} -{" "}
+            {ora(s().endTime)}
+          </span>
+          <span
+            style={{
+              display: "inline-flex",
+              "align-items": "center",
+              gap: "6px",
+            }}
+          >
+            <Symbol size={14}>location_on</Symbol>
+            {s().studio.locatie}
+          </span>
+        </div>
+      </Show>
       <Show when={s().participants.length}>
         <div>
           <p
@@ -1684,16 +1721,19 @@ function CardSesiune(props: {
                   </Show>
                 </p>
               </div>
-              {/* Varianta greșită se repară pe piesă, nu cu o piesă nouă lângă ea (26 nov 2026). Doar producătorii executivi ai sesiunii (5 dec 2026), doar în tabără. */}
+              {/* Varianta greșită se repară pe piesă, nu cu o piesă nouă lângă ea (26 nov 2026). Doar producătorii executivi ai sesiunii (5 dec 2026), doar în tabără.
+                  „Modifică”, nu „Înlocuiește” (6 dec 2026): acum schimbă și coperta. Negru plin cu creion, ca pe site: albul de
+                  înainte se pierdea pe rând (userul s-a plâns că nu se vedea); rozul rămâne al încărcării. */}
               <Show
                 when={p.poateInlocui && !props.deschis && deInlocuit() !== p.id}
               >
                 <button
                   type="button"
                   onClick={() => setDeInlocuit(p.id)}
-                  style={{ ...butonMic("alb"), "flex-shrink": 0 }}
+                  style={{ ...butonMic("negru"), "flex-shrink": 0 }}
                 >
-                  Înlocuiește
+                  <Symbol size={18}>edit</Symbol>
+                  Modifică
                 </button>
               </Show>
             </div>
@@ -1705,6 +1745,7 @@ function CardSesiune(props: {
         {(piesa) => (
           <InlocuiesteFisierul
             piesa={piesa()}
+            sesiuneId={s().id}
             laInlocuit={() => {
               setDeInlocuit(null);
               props.laIncarcat();
@@ -1751,8 +1792,9 @@ function CardSesiune(props: {
             campId={props.campId}
             sesiune={{
               id: s().id,
-              numar: s().numar,
-              studio: s().studio.numar,
+              titlu: s().extra
+                ? numeExtra(s())
+                : `Sesiunea ${s().numar} · Studio ${s().studio.numar}`,
             }}
             colegiSesiune={s().participants.map(
               ({ participant }) => participant,
@@ -1770,10 +1812,13 @@ function CardSesiune(props: {
       {/* Notițele live, pe pagina lor din hub (vezi antetul fișierului). */}
       <Show when={s().aMea !== false}>
         <a
+          // Sesiunea extra (6 dec 2026) n-are studio de arătat: notița scrie numele ei în locul lui „Studio X”.
           href={`/cont/notita/${s().id}?${new URLSearchParams({
             participant: props.euId,
             nume: props.euNume,
-            studio: String(s().studio.numar),
+            ...(s().extra
+              ? { sesiune: numeExtra(s()) }
+              : { studio: String(s().studio.numar) }),
           })}`}
           style={{
             display: "block",

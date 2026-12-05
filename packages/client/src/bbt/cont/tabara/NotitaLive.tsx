@@ -46,6 +46,8 @@ export function NotitaLive() {
     participant: string;
     nume: string;
     studio: string;
+    /** Numele sesiunii extra (6 dec 2026): n-are studio de arătat, deci antetul scrie numele ei. */
+    sesiune: string;
   }>();
   const sesiune = useSesiune();
   const [stare, setStare] = createSignal<StareNotita>("conectare");
@@ -145,7 +147,9 @@ export function NotitaLive() {
           }}
         />
         <span style={{ flex: 1 }}>{mesaj()}</span>
-        <span style={{ "font-weight": 400 }}>Studio {cerere.studio}</span>
+        <span style={{ "font-weight": 400 }}>
+          {cerere.sesiune || `Studio ${cerere.studio}`}
+        </span>
       </div>
       <textarea
         ref={camp}

@@ -50,15 +50,20 @@ export interface OmTabara {
   username?: string | null;
 }
 
+/** Coperta aleasă: decupată pe telefon (fișier) sau venită prin QR (ciorna, cu tokenul ei pentru trimitere). */
 type Artwork =
   | { tip: "fisier"; blob: Blob; previzualizare: string }
-  | { tip: "ciorna"; url: string };
+  | { tip: "ciorna"; url: string; token: string };
 
 const MAX_MP3 = 15 * 1024 * 1024;
 
+/** „Telefon” = ecran tactil fără mouse, nu lățimea ferestrei: un laptop îngust tot are nevoie de QR, o tabletă cu mouse la fel. */
+const ePeTelefon = () =>
+  window.matchMedia("(pointer: coarse) and (hover: none)").matches;
+
 /** Numele de scenă, dacă omul și-a pus unul. Așa îl știu ceilalți în studio. */
 export const numeScena = (o: OmTabara) => o.numeAfisat?.trim() || o.numeComplet;
-const faraDiacritice = (s: string) =>
+export const faraDiacritice = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const initiale = (s: string) => {
   const p = s.trim().split(/\s+/);
@@ -99,7 +104,7 @@ async function undaDinFisier(f: File, n = 90): Promise<number[]> {
   }
 }
 
-function Bulina(props: { om: OmTabara; eu?: boolean }) {
+export function Bulina(props: { om: OmTabara; eu?: boolean }) {
   return (
     <Show
       when={props.om.avatarUrl}
@@ -160,7 +165,7 @@ const CUTIE_GOALA: JSX.CSSProperties = {
   ...CUTIE,
   border: `2px dashed ${C.slab}`,
 };
-const CAMP: JSX.CSSProperties = {
+export const CAMP: JSX.CSSProperties = {
   width: "100%",
   height: "48px",
   padding: "0 16px",
@@ -177,7 +182,11 @@ const CAMP: JSX.CSSProperties = {
 
 export function IncarcaPiesaSesiunii(props: {
   campId: string;
-  sesiune: { id: string; numar: number; studio: number };
+  /**
+   * `titlu` vine gata din cardul sesiunii: „Sesiunea N · Studio X”, iar la o sesiune extra (6 dec 2026) numele ei sau
+   * „Sesiune extra”, fiindcă n-are număr în orar și nici studio de arătat. Ca pe site.
+   */
+  sesiune: { id: string; titlu: string };
   colegiSesiune: OmTabara[];
   /** Producătorii executivi ai sesiunii (listă din 4 dec 2026). */
   producatori: OmTabara[];
@@ -195,109 +204,9 @@ export function IncarcaPiesaSesiunii(props: {
   const [eroare, setEroare] = createSignal("");
   const [trimite, setTrimite] = createSignal(false);
 
-  // ── Artwork
-  // „Telefon” = ecran tactil fără mouse, nu lățimea ferestrei: un laptop îngust tot are nevoie de QR, o tabletă cu mouse la fel.
-  const peTelefon = window.matchMedia(
-    "(pointer: coarse) and (hover: none)",
-  ).matches;
+  // ── Artwork (zona e `ZonaArtwork`, comună cu „Modifică piesa”)
+  const peTelefon = ePeTelefon();
   const [artwork, setArtwork] = createSignal<Artwork | null>(null);
-  // Poza de pe telefon ștearsă cu „Șterge poza”. ⚠️ Fluxul retrimite poza deja venită la fiecare reconectare: fără asta, o
-  // copertă ștearsă reapărea singură la prima sughițare a netului. Fiecare poză urcată are altă adresă (UUID pe R2).
-  let ciornaStearsa: string | null = null;
-  const [deDecupat, setDeDecupat] = createSignal<File | null>(null);
-  const [token, setToken] = createSignal<string | null>(null);
-  const [qrExpirat, setQrExpirat] = createSignal(false);
-  const [qrEsuat, setQrEsuat] = createSignal(false);
-  let inputCamera: HTMLInputElement | undefined;
-  let inputGalerie: HTMLInputElement | undefined;
-
-  // Ciorna + codul QR, doar pe calculator. Una nouă la fiecare deschidere a formularului: una veche poate avea deja poza
-  // altei piese (ruta ciornei din admin). „Cod nou” o cere din nou: fără imaginea de pe calculator (4 dec 2026), un cod
-  // expirat sau picat altfel ar fi cerut închis și redeschis formularul.
-  let activ = true;
-  let ceasExpirare: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => {
-    activ = false;
-    clearTimeout(ceasExpirare);
-  });
-  function cereCod() {
-    clearTimeout(ceasExpirare);
-    setToken(null);
-    setQrExpirat(false);
-    setQrEsuat(false);
-    cerereCont<{ token: string; expiresAt: string }>(
-      sesiune(),
-      `/api/public/sessions/${props.sesiune.id}/artwork`,
-      { method: "POST" },
-    ).then(
-      (d) => {
-        if (!activ) return;
-        setToken(d.token);
-        const ramas = new Date(d.expiresAt).getTime() - Date.now();
-        ceasExpirare = setTimeout(
-          () => activ && setQrExpirat(true),
-          Math.max(0, ramas),
-        );
-      },
-      () => activ && setQrEsuat(true),
-    );
-  }
-  onMount(() => {
-    if (!peTelefon) cereCod();
-  });
-
-  // Pagina de pe telefon e pe SITE, nu în hub: acolo omul ajunge fără login, doar cu tokenul (D6). Fără prefix de limbă:
-  // româna e implicită, iar telefonul poate fi în orice limbă.
-  const linkTelefon = () =>
-    token() ? `${BBT_SITE_URL}/artwork/${token()}` : null;
-
-  // Live: când telefonul a urcat poza, codul QR e înlocuit de ea. Fluxul trimite și poza deja ajunsă, la reconectare.
-  createEffect(
-    on(token, (t) => {
-      if (!t) return;
-      const es = new EventSource(
-        `${BBT_ADMIN_URL}/api/public/artwork/${t}/stream`,
-      );
-      es.onmessage = (e) => {
-        try {
-          const { url } = JSON.parse(e.data as string) as { url?: string };
-          if (url && url !== ciornaStearsa) setArtwork({ tip: "ciorna", url });
-        } catch {
-          // ping sau mesaj stricat: ignorăm
-        }
-      };
-      onCleanup(() => es.close());
-    }),
-  );
-
-  // Previzualizarea locală se eliberează când poza se schimbă sau formularul se închide.
-  createEffect(
-    on(artwork, (a) => {
-      if (a?.tip === "fisier")
-        onCleanup(() => URL.revokeObjectURL(a.previzualizare));
-    }),
-  );
-
-  function stergePoza() {
-    const a = artwork();
-    if (a?.tip === "ciorna") ciornaStearsa = a.url;
-    setArtwork(null);
-  }
-
-  function alegePoza(f: File | undefined) {
-    if (!f) return;
-    if (!f.type.startsWith("image/")) {
-      setEroare("Alege o imagine.");
-      return;
-    }
-    setEroare("");
-    setDeDecupat(f);
-  }
-
-  const imagineArtwork = () => {
-    const a = artwork();
-    return a ? (a.tip === "fisier" ? a.previzualizare : a.url) : null;
-  };
 
   // ── Piesa (zona de tras și ascultat e `ZonaMp3`, comună cu înlocuirea fișierului)
   const [mp3, setMp3] = createSignal<File | null>(null);
@@ -401,9 +310,8 @@ export function IncarcaPiesaSesiunii(props: {
       if (durata()) fd.append("duration", String(Math.round(durata())));
       fd.append("contributorIds", JSON.stringify(alesi()));
       fd.append("peProfil", peProfil() ? "1" : "0");
-      const t = token();
-      if (a.tip === "ciorna" && t) fd.append("artworkToken", t);
-      else if (a.tip === "fisier")
+      if (a.tip === "ciorna") fd.append("artworkToken", a.token);
+      else
         fd.append(
           "cover",
           new File([a.blob], "artwork.jpg", { type: "image/jpeg" }),
@@ -463,330 +371,20 @@ export function IncarcaPiesaSesiunii(props: {
             "font-weight": 600,
           }}
         >
-          Sesiunea {props.sesiune.numar} · Studio {props.sesiune.studio}
+          {props.sesiune.titlu}
         </span>
       </div>
 
       {/* ── Artwork */}
       <div>
         <TitluParte obligatoriu>Artwork</TitluParte>
-        <Switch>
-          <Match when={deDecupat()} keyed>
-            {(f) => (
-              <div style={CUTIE}>
-                <DecupajPatrat
-                  fisier={f}
-                  textRenunt={peTelefon ? "Refă poza" : undefined}
-                  laRenunt={() => setDeDecupat(null)}
-                  laGata={(blob) => {
-                    setArtwork({
-                      tip: "fisier",
-                      blob,
-                      previzualizare: URL.createObjectURL(blob),
-                    });
-                    setDeDecupat(null);
-                  }}
-                />
-              </div>
-            )}
-          </Match>
-          <Match when={imagineArtwork()}>
-            {(img) => (
-              <div
-                style={{
-                  ...CUTIE,
-                  display: "flex",
-                  "align-items": "center",
-                  gap: "16px",
-                  "flex-wrap": "wrap",
-                }}
-              >
-                <img
-                  src={img()}
-                  alt=""
-                  style={{
-                    width: "140px",
-                    height: "140px",
-                    "border-radius": "14px",
-                    "object-fit": "cover",
-                    "flex-shrink": 0,
-                  }}
-                />
-                <div
-                  style={{
-                    display: "flex",
-                    "flex-direction": "column",
-                    gap: "8px",
-                    "align-items": "flex-start",
-                  }}
-                >
-                  {/* Starea scrisă ca text, nu ca pastilă lângă butoane (regula din 23 nov 2026). */}
-                  <Show when={artwork()?.tip === "ciorna"}>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        "align-items": "center",
-                        gap: "8px",
-                        color: C.text,
-                        "font-size": "14px",
-                        "font-weight": 600,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: "8px",
-                          height: "8px",
-                          "border-radius": "50%",
-                          background: C.verdeBara,
-                          "flex-shrink": 0,
-                        }}
-                      />
-                      A venit de pe telefon
-                    </span>
-                  </Show>
-                  <div
-                    style={{ display: "flex", gap: "8px", "flex-wrap": "wrap" }}
-                  >
-                    {/* „Schimbă” pe telefon deschide câmpul FĂRĂ `capture`: iPhone și Android oferă singure camera și
-                        galeria. Trei butoane nu încăpeau lângă poză la 375 px. */}
-                    <Show when={peTelefon}>
-                      <button
-                        type="button"
-                        onClick={() => inputGalerie?.click()}
-                        style={butonMic("alb")}
-                      >
-                        Schimbă
-                      </button>
-                    </Show>
-                    {/* „Șterge poza” (4 dec 2026, userul). Pe calculator duce înapoi la codul QR, deci ține și locul lui
-                        „Fă alta cu telefonul”: două butoane cu același efect ar fi pus omul să ghicească diferența. */}
-                    <button
-                      type="button"
-                      onClick={stergePoza}
-                      style={butonMic("alb")}
-                    >
-                      Șterge poza
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </Match>
-          <Match when={peTelefon}>
-            <div
-              style={{ display: "flex", "align-items": "center", gap: "12px" }}
-            >
-              <div
-                style={{
-                  ...CUTIE_GOALA,
-                  width: "96px",
-                  height: "96px",
-                  padding: 0,
-                  "box-sizing": "border-box",
-                  display: "flex",
-                  "align-items": "center",
-                  "justify-content": "center",
-                  "flex-shrink": 0,
-                  color: C.text,
-                }}
-              >
-                <Symbol size={28}>photo_camera</Symbol>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  "flex-direction": "column",
-                  gap: "8px",
-                  flex: 1,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => inputCamera?.click()}
-                  style={{ ...butonMic("roz"), width: "100%" }}
-                >
-                  Fă o poză
-                </button>
-                <button
-                  type="button"
-                  onClick={() => inputGalerie?.click()}
-                  style={{ ...butonMic("alb"), width: "100%" }}
-                >
-                  Alege din galerie
-                </button>
-              </div>
-            </div>
-          </Match>
-          <Match when={!peTelefon}>
-            <div
-              style={{
-                ...CUTIE_GOALA,
-                display: "flex",
-                "align-items": "center",
-                gap: "20px",
-                "flex-wrap": "wrap",
-              }}
-            >
-              <div
-                style={{
-                  width: "180px",
-                  height: "180px",
-                  padding: "8px",
-                  "box-sizing": "border-box",
-                  "border-radius": "14px",
-                  background: "#FFFFFF",
-                  border: `1px solid ${C.linie}`,
-                  display: "flex",
-                  "align-items": "center",
-                  "justify-content": "center",
-                  "flex-shrink": 0,
-                }}
-              >
-                <Switch
-                  fallback={
-                    <span
-                      style={{
-                        color: C.stins,
-                        "font-size": "14px",
-                        "text-align": "center",
-                      }}
-                    >
-                      Se pregătește codul…
-                    </span>
-                  }
-                >
-                  <Match when={qrExpirat()}>
-                    <span
-                      style={{
-                        display: "flex",
-                        "flex-direction": "column",
-                        "align-items": "center",
-                        gap: "8px",
-                        color: C.stins,
-                        "font-size": "14px",
-                        "text-align": "center",
-                      }}
-                    >
-                      Codul a expirat.
-                      <button
-                        type="button"
-                        onClick={cereCod}
-                        style={butonMic("negru")}
-                      >
-                        Cod nou
-                      </button>
-                    </span>
-                  </Match>
-                  <Match when={qrEsuat()}>
-                    <span
-                      style={{
-                        display: "flex",
-                        "flex-direction": "column",
-                        "align-items": "center",
-                        gap: "8px",
-                        color: C.stins,
-                        "font-size": "14px",
-                        "text-align": "center",
-                      }}
-                    >
-                      Codul nu s-a putut face.
-                      <button
-                        type="button"
-                        onClick={cereCod}
-                        style={butonMic("negru")}
-                      >
-                        Cod nou
-                      </button>
-                    </span>
-                  </Match>
-                  <Match when={linkTelefon()}>
-                    {(link) => (
-                      <QRCodeSVG
-                        value={link()}
-                        level="medium"
-                        width={162}
-                        height={162}
-                        backgroundColor="white"
-                        foregroundColor="black"
-                        backgroundAlpha={1}
-                        foregroundAlpha={1}
-                      />
-                    )}
-                  </Match>
-                </Switch>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  "flex-direction": "column",
-                  gap: "10px",
-                  "align-items": "flex-start",
-                  "min-width": 0,
-                  flex: "1 1 220px",
-                }}
-              >
-                <span
-                  style={{
-                    color: C.text,
-                    "font-size": "20px",
-                    "font-weight": 700,
-                  }}
-                >
-                  Fă artwork-ul cu telefonul
-                </span>
-                <span style={{ color: C.stins, "font-size": "16px" }}>
-                  Deschide camera, îndreaptă-o spre cod și fă o poză. O vezi
-                  aici imediat.
-                </span>
-                <Show when={!qrExpirat() && !qrEsuat()}>
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      "align-items": "center",
-                      gap: "8px",
-                      color: C.stins,
-                      "font-size": "14px",
-                      "font-weight": 600,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: "8px",
-                        height: "8px",
-                        "border-radius": "50%",
-                        background: C.verdeBara,
-                      }}
-                    />
-                    Așteptăm poza
-                  </span>
-                </Show>
-              </div>
-            </div>
-          </Match>
-        </Switch>
-        <Show when={peTelefon}>
-          <input
-            ref={inputCamera}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            hidden
-            onChange={(e) => {
-              alegePoza(e.currentTarget.files?.[0]);
-              e.currentTarget.value = "";
-            }}
-          />
-          <input
-            ref={inputGalerie}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => {
-              alegePoza(e.currentTarget.files?.[0]);
-              e.currentTarget.value = "";
-            }}
-          />
-        </Show>
+        <ZonaArtwork
+          sesiuneId={props.sesiune.id}
+          peTelefon={peTelefon}
+          artwork={artwork()}
+          laArtwork={setArtwork}
+          laEroare={setEroare}
+        />
       </div>
 
       {/* ── Titlu */}
@@ -1182,6 +780,454 @@ export function IncarcaPiesaSesiunii(props: {
 }
 
 /**
+ * Zona copertei piesei. Scoasă din „Încarcă piesa sesiunii” pe 6 dec 2026, când a apărut și schimbarea copertei în
+ * „Modifică piesa” (userul: „nu se poate înlocui artworkul dacă l-au pus greșit prima dată?”), ca amândouă să aibă aceeași
+ * regulă și să nu ajungă două zone care arată la fel și se poartă diferit. Ca pe site (`my-camp/[id]/ZonaArtwork.tsx`).
+ *
+ * Artwork DOAR de pe telefon (4 dec 2026, userul: „să nu poată încărca din PC”, apoi „din galeria telefonului da, nu pe
+ * calculator”):
+ * - Pe calculator: doar codul QR spre pagina de pe telefon a SITE-ului (D6), iar poza apare aici live din SSE (D8). ⚠️ Fără
+ *   „Din calculator”: pe calculator nu există deloc câmp de fișier; și cel de cameră ar fi deschis acolo alegerea de
+ *   fișiere, fiindcă browserul ignoră `capture`.
+ * - Pe telefon: camera sau galeria telefonului, fără QR (omul e deja pe telefon).
+ *
+ * Ciorna se cere la montarea zonei: în „Modifică piesa” zona apare doar după „Schimbă coperta”, deci deschiderea panoului
+ * nu face ciorne pe server degeaba.
+ */
+function ZonaArtwork(props: {
+  sesiuneId: string;
+  peTelefon: boolean;
+  artwork: Artwork | null;
+  laArtwork: (a: Artwork | null) => void;
+  laEroare: (mesaj: string) => void;
+}) {
+  const sesiune = useSesiune();
+  // Poza de pe telefon ștearsă cu „Șterge poza”. ⚠️ Fluxul retrimite poza deja venită la fiecare reconectare: fără asta, o
+  // copertă ștearsă reapărea singură la prima sughițare a netului. Fiecare poză urcată are altă adresă (UUID pe R2).
+  let ciornaStearsa: string | null = null;
+  const [deDecupat, setDeDecupat] = createSignal<File | null>(null);
+  const [token, setToken] = createSignal<string | null>(null);
+  const [qrExpirat, setQrExpirat] = createSignal(false);
+  const [qrEsuat, setQrEsuat] = createSignal(false);
+  let inputCamera: HTMLInputElement | undefined;
+  let inputGalerie: HTMLInputElement | undefined;
+
+  // Ciorna + codul QR, doar pe calculator. Una nouă la fiecare deschidere a zonei: una veche poate avea deja poza altei
+  // piese (ruta ciornei din admin). „Cod nou” o cere din nou: fără imaginea de pe calculator (4 dec 2026), un cod expirat
+  // sau picat altfel ar fi cerut închis și redeschis formularul.
+  let activ = true;
+  let ceasExpirare: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => {
+    activ = false;
+    clearTimeout(ceasExpirare);
+  });
+  function cereCod() {
+    clearTimeout(ceasExpirare);
+    setToken(null);
+    setQrExpirat(false);
+    setQrEsuat(false);
+    cerereCont<{ token: string; expiresAt: string }>(
+      sesiune(),
+      `/api/public/sessions/${props.sesiuneId}/artwork`,
+      { method: "POST" },
+    ).then(
+      (d) => {
+        if (!activ) return;
+        setToken(d.token);
+        const ramas = new Date(d.expiresAt).getTime() - Date.now();
+        ceasExpirare = setTimeout(
+          () => activ && setQrExpirat(true),
+          Math.max(0, ramas),
+        );
+      },
+      () => activ && setQrEsuat(true),
+    );
+  }
+  onMount(() => {
+    if (!props.peTelefon) cereCod();
+  });
+
+  // Pagina de pe telefon e pe SITE, nu în hub: acolo omul ajunge fără login, doar cu tokenul (D6). Fără prefix de limbă:
+  // româna e implicită, iar telefonul poate fi în orice limbă.
+  const linkTelefon = () =>
+    token() ? `${BBT_SITE_URL}/artwork/${token()}` : null;
+
+  // Live: când telefonul a urcat poza, codul QR e înlocuit de ea. Fluxul trimite și poza deja ajunsă, la reconectare.
+  createEffect(
+    on(token, (t) => {
+      if (!t) return;
+      const es = new EventSource(
+        `${BBT_ADMIN_URL}/api/public/artwork/${t}/stream`,
+      );
+      es.onmessage = (e) => {
+        try {
+          const { url } = JSON.parse(e.data as string) as { url?: string };
+          if (url && url !== ciornaStearsa)
+            props.laArtwork({ tip: "ciorna", url, token: t });
+        } catch {
+          // ping sau mesaj stricat: ignorăm
+        }
+      };
+      onCleanup(() => es.close());
+    }),
+  );
+
+  // Previzualizarea locală se eliberează când poza se schimbă sau zona se închide.
+  createEffect(
+    on(
+      () => props.artwork,
+      (a) => {
+        if (a?.tip === "fisier")
+          onCleanup(() => URL.revokeObjectURL(a.previzualizare));
+      },
+    ),
+  );
+
+  function stergePoza() {
+    const a = props.artwork;
+    if (a?.tip === "ciorna") ciornaStearsa = a.url;
+    props.laArtwork(null);
+  }
+
+  function alegePoza(f: File | undefined) {
+    if (!f) return;
+    if (!f.type.startsWith("image/")) {
+      props.laEroare("Alege o imagine.");
+      return;
+    }
+    props.laEroare("");
+    setDeDecupat(f);
+  }
+
+  const imagineArtwork = () => {
+    const a = props.artwork;
+    return a ? (a.tip === "fisier" ? a.previzualizare : a.url) : null;
+  };
+
+  return (
+    <>
+      <Switch>
+        <Match when={deDecupat()} keyed>
+          {(f) => (
+            <div style={CUTIE}>
+              <DecupajPatrat
+                fisier={f}
+                textRenunt={props.peTelefon ? "Refă poza" : undefined}
+                laRenunt={() => setDeDecupat(null)}
+                laGata={(blob) => {
+                  props.laArtwork({
+                    tip: "fisier",
+                    blob,
+                    previzualizare: URL.createObjectURL(blob),
+                  });
+                  setDeDecupat(null);
+                }}
+              />
+            </div>
+          )}
+        </Match>
+        <Match when={imagineArtwork()}>
+          {(img) => (
+            <div
+              style={{
+                ...CUTIE,
+                display: "flex",
+                "align-items": "center",
+                gap: "16px",
+                "flex-wrap": "wrap",
+              }}
+            >
+              <img
+                src={img()}
+                alt=""
+                style={{
+                  width: "140px",
+                  height: "140px",
+                  "border-radius": "14px",
+                  "object-fit": "cover",
+                  "flex-shrink": 0,
+                }}
+              />
+              <div
+                style={{
+                  display: "flex",
+                  "flex-direction": "column",
+                  gap: "8px",
+                  "align-items": "flex-start",
+                }}
+              >
+                {/* Starea scrisă ca text, nu ca pastilă lângă butoane (regula din 23 nov 2026). */}
+                <Show when={props.artwork?.tip === "ciorna"}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      "align-items": "center",
+                      gap: "8px",
+                      color: C.text,
+                      "font-size": "14px",
+                      "font-weight": 600,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: "8px",
+                        height: "8px",
+                        "border-radius": "50%",
+                        background: C.verdeBara,
+                        "flex-shrink": 0,
+                      }}
+                    />
+                    A venit de pe telefon
+                  </span>
+                </Show>
+                <div
+                  style={{ display: "flex", gap: "8px", "flex-wrap": "wrap" }}
+                >
+                  {/* „Schimbă” pe telefon deschide câmpul FĂRĂ `capture`: iPhone și Android oferă singure camera și
+                      galeria. Trei butoane nu încăpeau lângă poză la 375 px. */}
+                  <Show when={props.peTelefon}>
+                    <button
+                      type="button"
+                      onClick={() => inputGalerie?.click()}
+                      style={butonMic("alb")}
+                    >
+                      Schimbă
+                    </button>
+                  </Show>
+                  {/* „Șterge poza” (4 dec 2026, userul). Pe calculator duce înapoi la codul QR, deci ține și locul lui
+                      „Fă alta cu telefonul”: două butoane cu același efect ar fi pus omul să ghicească diferența. */}
+                  <button
+                    type="button"
+                    onClick={stergePoza}
+                    style={butonMic("alb")}
+                  >
+                    Șterge poza
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </Match>
+        <Match when={props.peTelefon}>
+          <div
+            style={{ display: "flex", "align-items": "center", gap: "12px" }}
+          >
+            <div
+              style={{
+                ...CUTIE_GOALA,
+                width: "96px",
+                height: "96px",
+                padding: 0,
+                "box-sizing": "border-box",
+                display: "flex",
+                "align-items": "center",
+                "justify-content": "center",
+                "flex-shrink": 0,
+                color: C.text,
+              }}
+            >
+              <Symbol size={28}>photo_camera</Symbol>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                "flex-direction": "column",
+                gap: "8px",
+                flex: 1,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => inputCamera?.click()}
+                style={{ ...butonMic("roz"), width: "100%" }}
+              >
+                Fă o poză
+              </button>
+              <button
+                type="button"
+                onClick={() => inputGalerie?.click()}
+                style={{ ...butonMic("alb"), width: "100%" }}
+              >
+                Alege din galerie
+              </button>
+            </div>
+          </div>
+        </Match>
+        <Match when={!props.peTelefon}>
+          <div
+            style={{
+              ...CUTIE_GOALA,
+              display: "flex",
+              "align-items": "center",
+              gap: "20px",
+              "flex-wrap": "wrap",
+            }}
+          >
+            <div
+              style={{
+                width: "180px",
+                height: "180px",
+                padding: "8px",
+                "box-sizing": "border-box",
+                "border-radius": "14px",
+                background: "#FFFFFF",
+                border: `1px solid ${C.linie}`,
+                display: "flex",
+                "align-items": "center",
+                "justify-content": "center",
+                "flex-shrink": 0,
+              }}
+            >
+              <Switch
+                fallback={
+                  <span
+                    style={{
+                      color: C.stins,
+                      "font-size": "14px",
+                      "text-align": "center",
+                    }}
+                  >
+                    Se pregătește codul…
+                  </span>
+                }
+              >
+                <Match when={qrExpirat()}>
+                  <span
+                    style={{
+                      display: "flex",
+                      "flex-direction": "column",
+                      "align-items": "center",
+                      gap: "8px",
+                      color: C.stins,
+                      "font-size": "14px",
+                      "text-align": "center",
+                    }}
+                  >
+                    Codul a expirat.
+                    <button
+                      type="button"
+                      onClick={cereCod}
+                      style={butonMic("negru")}
+                    >
+                      Cod nou
+                    </button>
+                  </span>
+                </Match>
+                <Match when={qrEsuat()}>
+                  <span
+                    style={{
+                      display: "flex",
+                      "flex-direction": "column",
+                      "align-items": "center",
+                      gap: "8px",
+                      color: C.stins,
+                      "font-size": "14px",
+                      "text-align": "center",
+                    }}
+                  >
+                    Codul nu s-a putut face.
+                    <button
+                      type="button"
+                      onClick={cereCod}
+                      style={butonMic("negru")}
+                    >
+                      Cod nou
+                    </button>
+                  </span>
+                </Match>
+                <Match when={linkTelefon()}>
+                  {(link) => (
+                    <QRCodeSVG
+                      value={link()}
+                      level="medium"
+                      width={162}
+                      height={162}
+                      backgroundColor="white"
+                      foregroundColor="black"
+                      backgroundAlpha={1}
+                      foregroundAlpha={1}
+                    />
+                  )}
+                </Match>
+              </Switch>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                "flex-direction": "column",
+                gap: "10px",
+                "align-items": "flex-start",
+                "min-width": 0,
+                flex: "1 1 220px",
+              }}
+            >
+              <span
+                style={{
+                  color: C.text,
+                  "font-size": "20px",
+                  "font-weight": 700,
+                }}
+              >
+                Fă artwork-ul cu telefonul
+              </span>
+              <span style={{ color: C.stins, "font-size": "16px" }}>
+                Deschide camera, îndreaptă-o spre cod și fă o poză. O vezi aici
+                imediat.
+              </span>
+              <Show when={!qrExpirat() && !qrEsuat()}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    "align-items": "center",
+                    gap: "8px",
+                    color: C.stins,
+                    "font-size": "14px",
+                    "font-weight": 600,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "8px",
+                      height: "8px",
+                      "border-radius": "50%",
+                      background: C.verdeBara,
+                    }}
+                  />
+                  Așteptăm poza
+                </span>
+              </Show>
+            </div>
+          </div>
+        </Match>
+      </Switch>
+      <Show when={props.peTelefon}>
+        <input
+          ref={inputCamera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            alegePoza(e.currentTarget.files?.[0]);
+            e.currentTarget.value = "";
+          }}
+        />
+        <input
+          ref={inputGalerie}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            alegePoza(e.currentTarget.files?.[0]);
+            e.currentTarget.value = "";
+          }}
+        />
+      </Show>
+    </>
+  );
+}
+
+/**
  * Zona în care se trage MP3-ul și se ascultă înainte de trimitere (D11). Stă în „Încarcă piesa sesiunii” și în „Înlocuiește
  * fișierul” (26 nov 2026): scoasă de aici ca cele două să nu ajungă două zone care arată la fel și se poartă diferit.
  * `opreste` pune pauză la trimitere, ca piesa să nu cânte peste încărcare.
@@ -1487,54 +1533,100 @@ function ZonaMp3(props: {
   );
 }
 
+/** Mesajul de arătat omului: motivul în română trimis de server în `error`, altfel textul nostru (rețeaua). */
+const mesajEroare = (err: unknown, implicit: string) =>
+  err instanceof Error &&
+  err.message &&
+  err.message !== "Cererea n-a mers." &&
+  err.name !== "TypeError"
+    ? err.message
+    : implicit;
+
 /**
- * BBT: „Înlocuiește fișierul” (26 nov 2026), deschis din cardul sesiunii sub piesa cu varianta greșită. Comportamentul e al
- * site-ului (`my-camp/[id]/InlocuiesteFisierul.tsx`) și al aplicației (`FoaieInlocuiestePiesa`); codul e scris aici de la zero.
- * Alt MP3 pe ACEEAȘI piesă: titlul, artwork-ul, autorii, like-urile și voturile rămân. Regula (doar producătorii executivi ai sesiunii, doar până se
- * termină tabăra) e pe server, iar butonul apare doar când serverul trimite `poateInlocui`.
+ * BBT: „Modifică piesa”, deschis din cardul sesiunii, sub piesa greșită. Comportamentul e al site-ului
+ * (`my-camp/[id]/InlocuiesteFisierul.tsx`) și al aplicației (`FoaieModificaPiesa`, fostă `FoaieInlocuiestePiesa`); codul e scris aici de la zero.
+ * Două lucruri, fiecare opțional, pe ACEEAȘI piesă:
+ * - fișierul (26 nov 2026): alt MP3, când s-a urcat o variantă veche;
+ * - coperta (6 dec 2026, userul: „nu se poate înlocui artworkul dacă l-au pus greșit prima dată?”), cu aceeași regulă de
+ *   poză ca la încărcare (`ZonaArtwork`): QR pe calculator, camera sau galeria pe telefon.
+ * Titlul, autorii, like-urile și voturile rămân. Regula (doar producătorii executivi ai sesiunii, până la 03:00 după
+ * ultima zi) e pe server, iar butonul apare doar când serverul trimite `poateInlocui`.
+ *
+ * Respins (ca pe site): ștergerea piesei și urcarea ei din nou. Ar fi pierdut like-urile și voturile.
+ * ⚠️ Coperta pleacă înaintea fișierului: e mică și pică rar, iar dacă pică MP3-ul, omul nu mai trebuie să refacă poza.
  */
 export function InlocuiesteFisierul(props: {
-  piesa: { id: string; title: string };
+  piesa: { id: string; title: string; coverUrl?: string | null };
+  /** Sesiunea piesei: ciorna QR a copertei se cere pe ea. */
+  sesiuneId: string;
+  /** Ceva s-a schimbat pe piesă: lista se recitește și panoul se închide. */
   laInlocuit: () => void;
   laInchide: () => void;
 }) {
   const sesiune = useSesiune();
-  const peTelefon = window.matchMedia(
-    "(pointer: coarse) and (hover: none)",
-  ).matches;
+  const peTelefon = ePeTelefon();
   const [mp3, setMp3] = createSignal<File | null>(null);
   const [durata, setDurata] = createSignal(0);
+  const [artwork, setArtwork] = createSignal<Artwork | null>(null);
+  // Zona copertei (pe calculator QR-ul cere o ciornă pe server) se deschide doar când omul chiar vrea altă copertă.
+  const [schimbCoperta, setSchimbCoperta] = createSignal(false);
+  // Coperta deja urcată, când MP3-ul de după ea a picat: panoul rămâne deschis cu eroarea, deci o arătăm aici, iar lista
+  // se recitește la închidere. Pe site lista primește coperta pe loc; aici recitirea ar fi putut închide panoul cu eroarea.
+  const [copertaNoua, setCopertaNoua] = createSignal<string | null>(null);
   const [eroare, setEroare] = createSignal("");
   const [trimite, setTrimite] = createSignal(false);
 
-  async function inlocuieste() {
+  const copertaActuala = () => copertaNoua() ?? props.piesa.coverUrl ?? null;
+  const inchide = () =>
+    copertaNoua() ? props.laInlocuit() : props.laInchide();
+
+  async function salveaza() {
     const f = mp3();
-    if (!f || trimite()) return;
+    const a = artwork();
+    if ((!f && !a) || trimite()) return;
     setTrimite(true);
     setEroare("");
     try {
-      const fd = new FormData();
-      fd.append("file", f);
-      if (durata()) fd.append("duration", String(Math.round(durata())));
-      await cerereCont(
-        sesiune(),
-        `/api/public/songs/${props.piesa.id}/fisier`,
-        {
-          method: "POST",
-          body: fd,
-        },
-      );
+      if (a) {
+        try {
+          const fd = new FormData();
+          if (a.tip === "ciorna") fd.append("artworkToken", a.token);
+          else
+            fd.append(
+              "cover",
+              new File([a.blob], "artwork.jpg", { type: "image/jpeg" }),
+            );
+          const d = await cerereCont<{ id: string; coverUrl: string | null }>(
+            sesiune(),
+            `/api/public/songs/${props.piesa.id}/coperta`,
+            { method: "POST", body: fd },
+          );
+          setCopertaNoua(d.coverUrl ?? null);
+          setArtwork(null);
+          setSchimbCoperta(false);
+        } catch (err) {
+          // Serverul trimite motivul în română în `error` (ex. „Artwork-ul trebuie să fie pătrat”); restul e rețeaua.
+          setEroare(mesajEroare(err, "Coperta n-a urcat. Încearcă din nou."));
+          return;
+        }
+      }
+      if (f) {
+        try {
+          const fd = new FormData();
+          fd.append("file", f);
+          if (durata()) fd.append("duration", String(Math.round(durata())));
+          await cerereCont(
+            sesiune(),
+            `/api/public/songs/${props.piesa.id}/fisier`,
+            { method: "POST", body: fd },
+          );
+        } catch (err) {
+          // Ex. „Tabăra s-a terminat…”; restul e rețeaua.
+          setEroare(mesajEroare(err, "Fișierul n-a urcat. Încearcă din nou."));
+          return;
+        }
+      }
       props.laInlocuit();
-    } catch (err) {
-      // Serverul trimite motivul în română în `error` (ex. „Tabăra s-a terminat…”); restul e rețeaua.
-      setEroare(
-        err instanceof Error &&
-          err.message &&
-          err.message !== "Cererea n-a mers." &&
-          err.name !== "TypeError"
-          ? err.message
-          : "Fișierul n-a urcat. Încearcă din nou.",
-      );
     } finally {
       setTrimite(false);
     }
@@ -1560,26 +1652,108 @@ export function InlocuiesteFisierul(props: {
             "font-weight": 700,
           }}
         >
-          Înlocuiește fișierul
+          Modifică piesa
         </p>
-        {/* Titlul piesei ca text, nu pastilă: lângă „Schimbă” ar fi arătat ca încă un buton (regula pastilelor, ca pe site). */}
+        {/* Titlul piesei ca text, nu pastilă: lângă butoane ar fi arătat ca încă un buton (regula pastilelor, ca pe site). */}
         <span style={{ color: C.stins, "font-size": "14px" }}>
           {props.piesa.title}
         </span>
       </div>
       <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
-        Ai urcat altă variantă? Pune aici MP3-ul bun. Titlul, artwork-ul,
-        autorii și voturile rămân.
+        Ai pus altă copertă sau altă variantă? Schimbă aici ce a ieșit greșit.
+        Titlul, autorii și voturile rămân.
       </p>
 
-      <ZonaMp3
-        mp3={mp3()}
-        laAlege={setMp3}
-        laDurata={setDurata}
-        laEroare={setEroare}
-        peTelefon={peTelefon}
-        opreste={trimite()}
-      />
+      {/* ── Coperta */}
+      <div>
+        <TitluParte>Artwork</TitluParte>
+        <Show
+          when={schimbCoperta()}
+          fallback={
+            <div
+              style={{ display: "flex", "align-items": "center", gap: "16px" }}
+            >
+              <Show
+                when={copertaActuala()}
+                fallback={
+                  <span
+                    style={{
+                      width: "80px",
+                      height: "80px",
+                      "border-radius": "12px",
+                      background: C.galben,
+                      "flex-shrink": 0,
+                    }}
+                  />
+                }
+              >
+                {(url) => (
+                  <img
+                    src={url()}
+                    alt=""
+                    style={{
+                      width: "80px",
+                      height: "80px",
+                      "border-radius": "12px",
+                      "object-fit": "cover",
+                      "flex-shrink": 0,
+                    }}
+                  />
+                )}
+              </Show>
+              <button
+                type="button"
+                onClick={() => setSchimbCoperta(true)}
+                disabled={trimite()}
+                style={butonMic("alb")}
+              >
+                Schimbă coperta
+              </button>
+            </div>
+          }
+        >
+          <div
+            style={{
+              display: "flex",
+              "flex-direction": "column",
+              gap: "8px",
+              "align-items": "stretch",
+            }}
+          >
+            <ZonaArtwork
+              sesiuneId={props.sesiuneId}
+              peTelefon={peTelefon}
+              artwork={artwork()}
+              laArtwork={setArtwork}
+              laEroare={setEroare}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setArtwork(null);
+                setSchimbCoperta(false);
+              }}
+              disabled={trimite()}
+              style={{ ...butonMic("alb"), "align-self": "flex-start" }}
+            >
+              Păstrează coperta veche
+            </button>
+          </div>
+        </Show>
+      </div>
+
+      {/* ── Fișierul */}
+      <div>
+        <TitluParte>Piesa</TitluParte>
+        <ZonaMp3
+          mp3={mp3()}
+          laAlege={setMp3}
+          laDurata={setDurata}
+          laEroare={setEroare}
+          peTelefon={peTelefon}
+          opreste={trimite()}
+        />
+      </div>
 
       <Show when={eroare()}>
         <p style={{ margin: 0, color: C.rosu, "font-size": "14px" }}>
@@ -1597,12 +1771,12 @@ export function InlocuiesteFisierul(props: {
       >
         <Buton
           piele="roz"
-          onClick={inlocuieste}
-          dezactivat={!mp3() || trimite()}
+          onClick={salveaza}
+          dezactivat={(!mp3() && !artwork()) || trimite()}
         >
-          {trimite() ? "Se încarcă…" : "Înlocuiește piesa"}
+          {trimite() ? "Se salvează…" : "Salvează"}
         </Buton>
-        <Buton piele="alb" onClick={() => props.laInchide()}>
+        <Buton piele="alb" onClick={inchide}>
           Anulează
         </Buton>
       </div>
