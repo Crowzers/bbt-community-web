@@ -178,6 +178,11 @@ export interface Participant {
    * înscrie la experiențe, deci listele goale nu-i spun „Nu ești înscris”. Lipsește pe un admin neactualizat.
    */
   echipa?: boolean;
+  /**
+   * Artist invitat la tabere (5 dec 2026, ex. DOC): fără scor și fără inel, nici în propriul cont. Lipsește pe un admin
+   * neactualizat.
+   */
+  invitat?: boolean;
   wishlistItems?: WishlistItem[];
   diplome?: Diploma[];
 }

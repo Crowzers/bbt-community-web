@@ -35,7 +35,9 @@ export function CardCont() {
       ""
     );
   };
-  const power = () => cont.data?.powerScore;
+  // Fără scor pentru echipă și pentru artistul invitat (5 dec 2026): scorul lor nu se arată nicăieri (decizia 9 a inelului,
+  // iar la invitat userul: „e urât să măsurăm experiențele lui”).
+  const power = () => (cont.data?.echipa || cont.data?.invitat ? undefined : cont.data?.powerScore);
 
   return (
     <button

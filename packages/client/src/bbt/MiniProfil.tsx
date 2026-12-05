@@ -49,6 +49,11 @@ type ProfilBBT = {
    * `2026-11-18-inel-nivel`, deciziile 8-10). Opțional cât hub-ul poate ajunge înaintea adminului care îl trimite.
    */
   echipa?: boolean;
+  /**
+   * Artist invitat la tabere (5 dec 2026, ex. DOC): vine și cu `echipa: true`, deci fără scor. „Artist invitat” în locul lui
+   * „Echipa BBT” și niciun inel: nu e din echipă, iar nivelul l-ar măsura. Lipsă pe un admin vechi.
+   */
+  invitat?: boolean;
   nrBangere: number;
   membruDin: string | null;
   verificat: boolean;
@@ -213,9 +218,11 @@ export function MiniProfilBBT(props: {
                   stătea pe copertă. Discul alb ia locul bordurii de 4 px: inelul stă pe alb, nu pe fotografia de copertă. */}
                 <InelNivel
                   cheie={
-                    p().echipa
-                      ? "echipa"
-                      : nivelPentruScor(p().powerScore).curent.cheie
+                    p().invitat
+                      ? null
+                      : p().echipa
+                        ? "echipa"
+                        : nivelPentruScor(p().powerScore).curent.cheie
                   }
                   poza={64}
                   animat
@@ -376,7 +383,13 @@ export function MiniProfilBBT(props: {
                   {/* Eticheta e numele nivelului (decizia 12: în listă nu-l scriem, aici da). Echipa: „∞", fără „?". */}
                   <Show
                     when={!p().echipa}
-                    fallback={<Cifra valoare="∞" eticheta="Echipa BBT" lat />}
+                    fallback={
+                      <Cifra
+                        valoare="∞"
+                        eticheta={p().invitat ? "Artist invitat" : "Echipa BBT"}
+                        lat
+                      />
+                    }
                   >
                     <Cifra
                       valoare={formatXp(p().powerScore)}
