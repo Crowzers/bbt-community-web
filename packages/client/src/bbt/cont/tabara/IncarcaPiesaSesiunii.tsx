@@ -182,6 +182,9 @@ export function IncarcaPiesaSesiunii(props: {
   /** Producătorii executivi ai sesiunii (listă din 4 dec 2026). */
   producatori: OmTabara[];
   oameniTabara: OmTabara[];
+  /** Echipa BBT (4 dec 2026, userul: „doar numele”): se caută și se bifează, dar serverul o trece pe piesă doar cu numele
+   *  (`crediteEchipa`), fără profil, scor sau Big Banger. Ca pe site și în aplicație. */
+  echipaBBT?: OmTabara[];
   euId: string;
   laIncarcat: () => void;
   laInchide: () => void;
@@ -307,9 +310,23 @@ export function IncarcaPiesaSesiunii(props: {
       ...props.oameniTabara,
       ...props.colegiSesiune,
       ...props.producatori,
+      ...(props.echipaBBT ?? []),
     ])
       if (!m.has(o.id)) m.set(o.id, o);
     return m;
+  });
+  // Doar cei care altfel n-ar putea fi autori: cine e și coleg plătit sau din sesiune rămâne autor întreg, fără eticheta asta.
+  const doarNume = createMemo(() => {
+    const autoriIntregi = new Set(
+      [...props.oameniTabara, ...props.colegiSesiune, ...props.producatori].map(
+        (o) => o.id,
+      ),
+    );
+    return new Set(
+      (props.echipaBBT ?? [])
+        .filter((o) => !autoriIntregi.has(o.id))
+        .map((o) => o.id),
+    );
   });
   const dinSesiune = createMemo(
     () =>
@@ -810,7 +827,9 @@ export function IncarcaPiesaSesiunii(props: {
       {/* ── Producătorii executivi, când sunt mai mulți: se bifează doar cei care au lucrat la piesă (4 dec 2026). */}
       <Show when={deBifat().length > 0}>
         <div>
-          <TitluParte>Care producători executivi au lucrat la piesă?</TitluParte>
+          <TitluParte>
+            Care producători executivi au lucrat la piesă?
+          </TitluParte>
           <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px" }}>
             <For each={deBifat()}>
               {(om) => {
@@ -883,7 +902,9 @@ export function IncarcaPiesaSesiunii(props: {
                       {eu ? "Tu" : numeScena(o())}
                       <Show when={!eu && !dinSesiune().has(id)}>
                         <span style={{ color: C.stins, "font-weight": 400 }}>
-                          a trecut pe acolo
+                          {doarNume().has(id)
+                            ? "echipa BBT"
+                            : "a trecut pe acolo"}
                         </span>
                       </Show>
                       <Show when={!eu}>
@@ -1036,6 +1057,19 @@ export function IncarcaPiesaSesiunii(props: {
                           }}
                         >
                           Adăugat
+                        </span>
+                      </Show>
+                      <Show
+                        when={!alesi().includes(o.id) && doarNume().has(o.id)}
+                      >
+                        <span
+                          style={{
+                            color: C.stins,
+                            "font-size": "14px",
+                            "flex-shrink": 0,
+                          }}
+                        >
+                          echipa BBT
                         </span>
                       </Show>
                     </button>

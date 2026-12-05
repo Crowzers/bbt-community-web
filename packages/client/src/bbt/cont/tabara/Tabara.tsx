@@ -142,6 +142,8 @@ interface InfoTabara {
   } | null;
   mealPreference: { isVegetarian: boolean; alergeni: string | null };
   participanti: Coleg[];
+  /** Echipa BBT (4 dec 2026): se bifează pe piesă doar cu numele. Lipsă = admin mai vechi. */
+  echipaBBT?: Coleg[];
   currentParticipantId: string;
   /**
    * Cu ce rol e omul în tabără (29 nov 2026, `admin/lib/reguli/rolLaTabara.ts`). Producătorul executiv și echipa n-au
@@ -444,6 +446,7 @@ export function Tabara(props: { id: string }) {
                     notita={notita.data?.content ?? ""}
                     piese={playlist.data ?? []}
                     participanti={d().participanti}
+                    echipaBBT={d().echipaBBT ?? []}
                     coperta={(p) => copertaPiesei(p, d().camp)}
                     laIncarcat={() => void playlist.refetch()}
                   />
@@ -1240,6 +1243,7 @@ function FilaSesiuni(props: {
   notita: string;
   piese: Piesa[];
   participanti: Coleg[];
+  echipaBBT: Coleg[];
   coperta: (p: Piesa) => string | null;
   laIncarcat: () => void;
 }) {
@@ -1291,6 +1295,7 @@ function FilaSesiuni(props: {
                 campId={props.id}
                 piese={props.piese.filter((p) => p.sessionId === s.id)}
                 participanti={props.participanti}
+                echipaBBT={props.echipaBBT}
                 coperta={props.coperta}
                 cantaId={cantaId()}
                 laPlay={comuta}
@@ -1318,6 +1323,7 @@ function CardSesiune(props: {
   campId: string;
   piese: Piesa[];
   participanti: Coleg[];
+  echipaBBT: Coleg[];
   coperta: (p: Piesa) => string | null;
   cantaId: string | null;
   laPlay: (p: Piesa) => void;
@@ -1753,6 +1759,7 @@ function CardSesiune(props: {
             )}
             producatori={producatori()}
             oameniTabara={props.participanti}
+            echipaBBT={props.echipaBBT}
             euId={props.euId}
             laIncarcat={() => props.laIncarcat()}
             laInchide={() => props.laInchide()}

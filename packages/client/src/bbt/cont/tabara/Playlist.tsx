@@ -46,6 +46,8 @@ export interface AutorPiesa {
   nrBangere: number;
   rol?: string | null;
   executiv?: boolean;
+  /** Echipa BBT trecută pe piesă doar cu numele (4 dec 2026): fără insigna de Banger. */
+  doarNume?: boolean;
 }
 
 export interface Piesa {
@@ -493,7 +495,8 @@ function CardPiesa(props: {
                 {numeAutor(m)}
                 {/* Pastila rolului, ca pe profil (29 nov 2026, varianta C). */}
                 <PastilaRol rol={m.rol} executiv={m.executiv} />
-                <Show when={p().isBanger}>
+                {/* Fără insignă la echipa trecută doar cu numele: Big Banger-ul e al autorilor. */}
+                <Show when={p().isBanger && !m.doarNume}>
                   <InsignaBanger nr={m.nrBangere} />
                 </Show>
               </span>
