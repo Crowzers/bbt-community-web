@@ -48,6 +48,7 @@ import i_contact from "lucide-static/icons/contact.svg?raw";
 import i_copy from "lucide-static/icons/copy.svg?raw";
 import i_cpu from "lucide-static/icons/cpu.svg?raw";
 import i_credit_card from "lucide-static/icons/credit-card.svg?raw";
+import i_crop from "lucide-static/icons/crop.svg?raw";
 import i_download from "lucide-static/icons/download.svg?raw";
 import i_ellipsis_vertical from "lucide-static/icons/ellipsis-vertical.svg?raw";
 import i_expand from "lucide-static/icons/expand.svg?raw";
@@ -212,6 +213,7 @@ export const SVG_LUCIDE: Record<string, string> = {
   "copy": i_copy,
   "cpu": i_cpu,
   "credit-card": i_credit_card,
+  "crop": i_crop,
   "download": i_download,
   "ellipsis-vertical": i_ellipsis_vertical,
   "expand": i_expand,

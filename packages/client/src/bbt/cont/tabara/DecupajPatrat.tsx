@@ -43,6 +43,49 @@ async function jpegUsor(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return blob;
 }
 
+/**
+ * Poza ÎNTREAGĂ din care s-a decupat coperta, micșorată, pentru „Reîncadrează” (6 dec 2026, userul: „Da, păstrăm
+ * originalul”). Ca pe site (`website/src/components/DecupajPatrat.tsx`). Pleacă lângă pătrat (`coverOriginal`) și stă în
+ * bucketul privat: nu se arată nimănui, e doar materia primă din care executivul poate alege mai târziu alt pătrat,
+ * inclusiv ce tăiase prima dată.
+ *
+ * Cel mult `LATURA_ORIGINAL` pe latura mare și aceleași trepte de calitate ca la copertă: o poză de 12 MP de pe telefon are
+ * 3-6 MB, iar pe net slab de tabără ar fi întârziat chiar coperta. `null` = nu s-a putut citi; coperta pleacă oricum, fără
+ * original (serverul îl tratează ca opțional).
+ *
+ * ⚠️ Prin `<img>`, ca decupajul: orientarea din EXIF o aplică browserul, la fel ca la pătrat, deci originalul și coperta
+ * stau la fel de drepte.
+ */
+const LATURA_ORIGINAL = 2000;
+export async function originalUsor(fisier: Blob): Promise<Blob | null> {
+  const url = URL.createObjectURL(fisier);
+  try {
+    const img = await new Promise<HTMLImageElement>((gata, cade) => {
+      const i = new Image();
+      i.onload = () => gata(i);
+      i.onerror = cade;
+      i.src = url;
+    });
+    const sc = Math.min(
+      1,
+      LATURA_ORIGINAL / Math.max(img.naturalWidth, img.naturalHeight),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * sc);
+    canvas.height = Math.round(img.naturalHeight * sc);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await jpegUsor(canvas);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function DecupajPatrat(props: {
   fisier: Blob;
   laGata: (rezultat: Blob) => void;

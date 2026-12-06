@@ -18,11 +18,11 @@ import { QRCodeSVG } from "solid-qr-code";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { BBT_ADMIN_URL, BBT_SITE_URL } from "../../config";
-import { cerereCont } from "../../tokenBbt";
+import { cerereCont, raspunsCont } from "../../tokenBbt";
 import { useSesiune } from "../date";
 import { Buton, C, Eticheta2 } from "../ui";
 
-import { DecupajPatrat, butonMic } from "./DecupajPatrat";
+import { DecupajPatrat, butonMic, originalUsor } from "./DecupajPatrat";
 import { oSinguraPiesa } from "./redareUnica";
 
 /**
@@ -50,9 +50,19 @@ export interface OmTabara {
   username?: string | null;
 }
 
-/** Coperta aleasă: decupată pe telefon (fișier) sau venită prin QR (ciorna, cu tokenul ei pentru trimitere). */
+/**
+ * Coperta aleasă: decupată pe telefon (fișier) sau venită prin QR (ciorna, cu tokenul ei pentru trimitere).
+ * `original` = poza întreagă, micșorată, pentru „Reîncadrează” (6 dec 2026); `null` dacă nu s-a putut citi.
+ * `reincadrare` = alt pătrat din poza de acum a piesei, nu o poză nouă (din „Modifică piesa”).
+ */
 type Artwork =
-  | { tip: "fisier"; blob: Blob; previzualizare: string }
+  | {
+      tip: "fisier";
+      blob: Blob;
+      previzualizare: string;
+      original?: Blob | null;
+      reincadrare?: boolean;
+    }
   | { tip: "ciorna"; url: string; token: string };
 
 const MAX_MP3 = 15 * 1024 * 1024;
@@ -311,11 +321,18 @@ export function IncarcaPiesaSesiunii(props: {
       fd.append("contributorIds", JSON.stringify(alesi()));
       fd.append("peProfil", peProfil() ? "1" : "0");
       if (a.tip === "ciorna") fd.append("artworkToken", a.token);
-      else
+      else {
         fd.append(
           "cover",
           new File([a.blob], "artwork.jpg", { type: "image/jpeg" }),
         );
+        // Poza întreagă, pentru „Reîncadrează” mai târziu (6 dec 2026). Opțională: serverul merge și fără ea.
+        if (a.original)
+          fd.append(
+            "coverOriginal",
+            new File([a.original], "original.jpg", { type: "image/jpeg" }),
+          );
+      }
       await cerereCont(
         sesiune(),
         `/api/public/camps/${props.campId}/playlist`,
@@ -899,6 +916,22 @@ function ZonaArtwork(props: {
     setDeDecupat(f);
   }
 
+  /**
+   * Pătratul ales în decupaj, cu poza întreagă micșorată lângă el, pentru „Reîncadrează” mai târziu (6 dec 2026). Dacă
+   * între timp omul a renunțat la poza asta, n-o mai punem.
+   */
+  async function puneDecupat(f: File, blob: Blob) {
+    const original = await originalUsor(f);
+    if (untrack(deDecupat) !== f) return;
+    props.laArtwork({
+      tip: "fisier",
+      blob,
+      previzualizare: URL.createObjectURL(blob),
+      original,
+    });
+    setDeDecupat(null);
+  }
+
   const imagineArtwork = () => {
     const a = props.artwork;
     return a ? (a.tip === "fisier" ? a.previzualizare : a.url) : null;
@@ -914,14 +947,7 @@ function ZonaArtwork(props: {
                 fisier={f}
                 textRenunt={props.peTelefon ? "Refă poza" : undefined}
                 laRenunt={() => setDeDecupat(null)}
-                laGata={(blob) => {
-                  props.laArtwork({
-                    tip: "fisier",
-                    blob,
-                    previzualizare: URL.createObjectURL(blob),
-                  });
-                  setDeDecupat(null);
-                }}
+                laGata={(blob) => void puneDecupat(f, blob)}
               />
             </div>
           )}
@@ -1549,6 +1575,8 @@ const mesajEroare = (err: unknown, implicit: string) =>
  * - fișierul (26 nov 2026): alt MP3, când s-a urcat o variantă veche;
  * - coperta (6 dec 2026, userul: „nu se poate înlocui artworkul dacă l-au pus greșit prima dată?”), cu aceeași regulă de
  *   poză ca la încărcare (`ZonaArtwork`): QR pe calculator, camera sau galeria pe telefon.
+ * - „Reîncadrează” (6 dec 2026): alt pătrat din poza de acum a copertei, și pe calculator (vezi `reincadreaza`). Pleacă cu
+ *   `reincadrare=1`, ca serverul să păstreze poza întreagă pentru reîncadrarea următoare.
  * Titlul, autorii, like-urile și voturile rămân. Regula (doar producătorii executivi ai sesiunii, până la 03:00 după
  * ultima zi) e pe server, iar butonul apare doar când serverul trimite `poateInlocui`.
  *
@@ -1576,9 +1604,56 @@ export function InlocuiesteFisierul(props: {
   const [eroare, setEroare] = createSignal("");
   const [trimite, setTrimite] = createSignal(false);
 
+  // Poza din care se reîncadrează, adusă de server; `veche` = piesa n-are poza întreagă, doar pătratul de acum.
+  const [deReincadrat, setDeReincadrat] = createSignal<{
+    blob: Blob;
+    veche: boolean;
+  } | null>(null);
+  const [aduceReincadrare, setAduceReincadrare] = createSignal(false);
+
   const copertaActuala = () => copertaNoua() ?? props.piesa.coverUrl ?? null;
   const inchide = () =>
     copertaNoua() ? props.laInlocuit() : props.laInchide();
+  /** Pătratul nou ales cu „Reîncadrează”, încă nesalvat. */
+  const reincadrat = () => {
+    const a = artwork();
+    return a?.tip === "fisier" && a.reincadrare ? a : null;
+  };
+
+  // Previzualizarea pătratului reîncadrat se eliberează la schimbare sau la închiderea panoului. Pe cea din „Schimbă
+  // coperta” o eliberează `ZonaArtwork`.
+  createEffect(
+    on(reincadrat, (a) => {
+      if (a) onCleanup(() => URL.revokeObjectURL(a.previzualizare));
+    }),
+  );
+
+  /**
+   * „Reîncadrează” (6 dec 2026, userul: „putem să facem un buton de reîncadrează?”): alt pătrat din ACEEAȘI poză, deci merge
+   * și pe calculator (userul: „Și de pe calculator”), fără regula „poza doar de pe telefon”. Poza o dă serverul (`GET
+   * .../coperta`, cu același token ca POST-ul): cea întreagă, dacă piesa a urcat după 6 dec 2026, altfel coperta de acum, din
+   * care se poate doar mări. Ca pe site (`my-camp/[id]/InlocuiesteFisierul.tsx`).
+   */
+  async function reincadreaza() {
+    if (aduceReincadrare()) return;
+    setAduceReincadrare(true);
+    setEroare("");
+    try {
+      const r = await raspunsCont(
+        sesiune(),
+        `/api/public/songs/${props.piesa.id}/coperta`,
+      );
+      const veche = r.headers.get("X-Coperta-Sursa") !== "original";
+      setDeReincadrat({ blob: await r.blob(), veche });
+    } catch (err) {
+      // Serverul trimite motivul în română (ex. „Piesa n-are copertă de reîncadrat”); restul e rețeaua.
+      setEroare(
+        mesajEroare(err, "Poza n-a putut fi deschisă. Încearcă din nou."),
+      );
+    } finally {
+      setAduceReincadrare(false);
+    }
+  }
 
   async function salveaza() {
     const f = mp3();
@@ -1591,11 +1666,19 @@ export function InlocuiesteFisierul(props: {
         try {
           const fd = new FormData();
           if (a.tip === "ciorna") fd.append("artworkToken", a.token);
-          else
+          else {
             fd.append(
               "cover",
               new File([a.blob], "artwork.jpg", { type: "image/jpeg" }),
             );
+            // Reîncadrarea păstrează poza întreagă de pe server; o poză nouă își trimite propria poză întreagă.
+            if (a.reincadrare) fd.append("reincadrare", "1");
+            else if (a.original)
+              fd.append(
+                "coverOriginal",
+                new File([a.original], "original.jpg", { type: "image/jpeg" }),
+              );
+          }
           const d = await cerereCont<{ id: string; coverUrl: string | null }>(
             sesiune(),
             `/api/public/songs/${props.piesa.id}/coperta`,
@@ -1667,14 +1750,13 @@ export function InlocuiesteFisierul(props: {
       {/* ── Coperta */}
       <div>
         <TitluParte>Artwork</TitluParte>
-        <Show
-          when={schimbCoperta()}
+        <Switch
           fallback={
             <div
               style={{ display: "flex", "align-items": "center", gap: "16px" }}
             >
               <Show
-                when={copertaActuala()}
+                when={reincadrat()?.previzualizare ?? copertaActuala()}
                 fallback={
                   <span
                     style={{
@@ -1701,45 +1783,126 @@ export function InlocuiesteFisierul(props: {
                   />
                 )}
               </Show>
-              <button
-                type="button"
-                onClick={() => setSchimbCoperta(true)}
-                disabled={trimite()}
-                style={butonMic("alb")}
+              {/* Unul sub altul, lângă coperta de 80 px: pe un rând, la 375 px, al doilea buton s-ar fi rupt dedesubt. */}
+              <div
+                style={{
+                  display: "flex",
+                  "flex-direction": "column",
+                  "align-items": "flex-start",
+                  gap: "8px",
+                }}
               >
-                Schimbă coperta
-              </button>
+                <Show
+                  when={reincadrat()}
+                  fallback={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEroare("");
+                        setSchimbCoperta(true);
+                      }}
+                      disabled={trimite()}
+                      style={butonMic("alb")}
+                    >
+                      Schimbă coperta
+                    </button>
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setArtwork(null)}
+                    disabled={trimite()}
+                    style={butonMic("alb")}
+                  >
+                    Păstrează coperta veche
+                  </button>
+                </Show>
+                {/* Doar unde există o copertă: fără ea piesa arată afișul taberei, din care nu se decupează. */}
+                <Show when={copertaActuala()}>
+                  <button
+                    type="button"
+                    onClick={reincadreaza}
+                    disabled={aduceReincadrare() || trimite()}
+                    style={butonMic("alb")}
+                  >
+                    <Symbol size={16}>crop</Symbol>
+                    {aduceReincadrare() ? "Se deschide…" : "Reîncadrează"}
+                  </button>
+                </Show>
+              </div>
             </div>
           }
         >
-          <div
-            style={{
-              display: "flex",
-              "flex-direction": "column",
-              gap: "8px",
-              "align-items": "stretch",
-            }}
-          >
-            <ZonaArtwork
-              sesiuneId={props.sesiuneId}
-              peTelefon={peTelefon}
-              artwork={artwork()}
-              laArtwork={setArtwork}
-              laEroare={setEroare}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setArtwork(null);
-                setSchimbCoperta(false);
+          <Match when={deReincadrat()} keyed>
+            {(d) => (
+              <div
+                style={{
+                  ...CUTIE,
+                  display: "flex",
+                  "flex-direction": "column",
+                  gap: "12px",
+                }}
+              >
+                <Show when={d.veche}>
+                  <p
+                    style={{
+                      margin: 0,
+                      color: C.stins,
+                      "font-size": "14px",
+                      "text-align": "center",
+                    }}
+                  >
+                    Piesa a urcat înainte să păstrăm poza întreagă, așa că poți
+                    alege doar din coperta de acum.
+                  </p>
+                </Show>
+                <DecupajPatrat
+                  fisier={d.blob}
+                  textRenunt="Anulează"
+                  laRenunt={() => setDeReincadrat(null)}
+                  laGata={(blob) => {
+                    setArtwork({
+                      tip: "fisier",
+                      blob,
+                      previzualizare: URL.createObjectURL(blob),
+                      reincadrare: true,
+                    });
+                    setDeReincadrat(null);
+                  }}
+                />
+              </div>
+            )}
+          </Match>
+          <Match when={schimbCoperta()}>
+            <div
+              style={{
+                display: "flex",
+                "flex-direction": "column",
+                gap: "8px",
+                "align-items": "stretch",
               }}
-              disabled={trimite()}
-              style={{ ...butonMic("alb"), "align-self": "flex-start" }}
             >
-              Păstrează coperta veche
-            </button>
-          </div>
-        </Show>
+              <ZonaArtwork
+                sesiuneId={props.sesiuneId}
+                peTelefon={peTelefon}
+                artwork={artwork()}
+                laArtwork={setArtwork}
+                laEroare={setEroare}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setArtwork(null);
+                  setSchimbCoperta(false);
+                }}
+                disabled={trimite()}
+                style={{ ...butonMic("alb"), "align-self": "flex-start" }}
+              >
+                Păstrează coperta veche
+              </button>
+            </div>
+          </Match>
+        </Switch>
       </div>
 
       {/* ── Fișierul */}

@@ -73,6 +73,20 @@ export async function cerereCont<T>(
   cale: string,
   init: RequestInit = {},
 ): Promise<T> {
+  const r = await raspunsCont(sesiune, cale, init);
+  return (await r.json()) as T;
+}
+
+/**
+ * Ca `cerereCont`, dar întoarce răspunsul întreg, nu JSON-ul: pentru octeți și antete (6 dec 2026, poza din care se
+ * reîncadrează coperta vine ca imagine, cu `X-Coperta-Sursa`). Același token, aceeași reîncercare la 401, aceeași
+ * `EroareCont` cu motivul serverului când răspunsul nu e ok.
+ */
+export async function raspunsCont(
+  sesiune: string,
+  cale: string,
+  init: RequestInit = {},
+): Promise<Response> {
   const trimite = async (token: string) =>
     fetch(`${BBT_ADMIN_URL}${cale}`, {
       ...init,
@@ -94,5 +108,5 @@ export async function cerereCont<T>(
     const corp = (await r.json().catch(() => null)) as { error?: string } | null;
     throw new EroareCont(r.status, corp?.error ?? "Cererea n-a mers.");
   }
-  return (await r.json()) as T;
+  return r;
 }
