@@ -8,6 +8,7 @@ import { C, Card, StareGoala } from "../ui";
 
 import type { CheieInel } from "../../nivele";
 import { PastilaRol } from "../CardOm";
+import { ButonDescarcaPiesa } from "../ButonDescarcaPiesa";
 import { tierPentruNumar } from "./continut";
 import { oSinguraPiesa } from "./redareUnica";
 import {
@@ -71,6 +72,8 @@ export interface Piesa {
   esteEchipaMea: boolean;
   /** Autorii pot pune alt MP3 pe piesă până se termină tabăra (26 nov 2026). Regula e în admin; lipsă = admin vechi = nu. */
   poateInlocui?: boolean;
+  /** Butonul „Descarcă” (6 dec 2026): cine a urcat piesa și autorii ei. Lipsă = admin vechi = fără buton. */
+  poateDescarca?: boolean;
   /** `rol` + `executiv` (29 nov 2026): pastila fiecărui autor; producătorul executiv vine ultimul. */
   contributori?: AutorPiesa[];
   echipa?: AutorPiesa[];
@@ -357,6 +360,8 @@ function CardPiesa(props: {
     }
   }
 
+  const [eroareDescarcare, setEroareDescarcare] = createSignal<string | null>(null);
+
   async function ascunde() {
     const nou = !p().ascunsa;
     props.laAscuns(nou); // optimist, se revine dacă serverul refuză
@@ -581,6 +586,9 @@ function CardPiesa(props: {
           </Show>
         </Show>
         <div style={{ display: "flex", "align-items": "center", gap: "6px" }}>
+          <Show when={p().poateDescarca}>
+            <ButonDescarcaPiesa songId={p().id} laEroare={setEroareDescarcare} />
+          </Show>
           <Show when={p().esteEchipaMea}>
             <button
               type="button"
@@ -647,6 +655,11 @@ function CardPiesa(props: {
           </button>
         </div>
       </div>
+      <Show when={eroareDescarcare()}>
+        <span role="alert" style={{ color: C.rosu, "font-size": "14px" }}>
+          {eroareDescarcare()}
+        </span>
+      </Show>
     </Card>
   );
 }

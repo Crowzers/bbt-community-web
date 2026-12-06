@@ -10,6 +10,7 @@ import { UN_RAND } from "../telefon";
 import { cerereCont } from "../tokenBbt";
 
 import { useSesiune } from "./date";
+import { ButonDescarcaPiesa } from "./ButonDescarcaPiesa";
 import { Buton, C, Incarcare, Mesaj, StareGoala, TitluPagina } from "./ui";
 
 type PiesaMea = {
@@ -98,6 +99,7 @@ export function Piese() {
   const [pozitie, setPozitie] = createSignal(0);
   const [lungime, setLungime] = createSignal(0);
   const [aPicat, setAPicat] = createSignal(false);
+  const [eroareDescarcare, setEroareDescarcare] = createSignal<string | null>(null);
   const [volum, setVolum] = createSignal(audio.volume);
   const [mut, setMut] = createSignal(false);
   const [amestecate, setAmestecate] = createSignal<PiesaMea[]>();
@@ -207,6 +209,9 @@ export function Piese() {
       <Show when={aPicat()}>
         <Mesaj fel="eroare">Piesa nu pornește acum. Încearcă alta.</Mesaj>
       </Show>
+      <Show when={eroareDescarcare()}>
+        <Mesaj fel="eroare">{eroareDescarcare()}</Mesaj>
+      </Show>
       <Show when={!piese.isLoading} fallback={<Incarcare />}>
         <Show
           when={piese.data?.length || piese.isError}
@@ -227,12 +232,19 @@ export function Piese() {
           >
             <For each={piese.data}>
               {(p) => (
-                <RandPiesa
-                  piesa={p}
-                  activa={curenta()?.id === p.id}
-                  canta={curenta()?.id === p.id && canta()}
-                  laApasare={() => apasa(p)}
-                />
+                // Toate piesele de aici sunt ale omului (lista vine filtrată pe autori), deci butonul stă pe fiecare.
+                // Lângă rând, nu în el: rândul e el însuși un buton, iar un buton în buton nu e HTML valid.
+                <div style={{ display: "flex", "align-items": "center", gap: "4px" }}>
+                  <div style={{ flex: 1, "min-width": 0 }}>
+                    <RandPiesa
+                      piesa={p}
+                      activa={curenta()?.id === p.id}
+                      canta={curenta()?.id === p.id && canta()}
+                      laApasare={() => apasa(p)}
+                    />
+                  </div>
+                  <ButonDescarcaPiesa songId={p.id} laEroare={setEroareDescarcare} />
+                </div>
               )}
             </For>
           </div>
