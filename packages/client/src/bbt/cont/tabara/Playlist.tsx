@@ -1,8 +1,17 @@
-import { For, Show, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+} from "solid-js";
 
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { cerereCont } from "../../tokenBbt";
+import { volumAuzit } from "../../volumEgalat";
 import { useSesiune } from "../date";
 import { C, Card, StareGoala } from "../ui";
 
@@ -77,6 +86,8 @@ export interface Piesa {
   /** `rol` + `executiv` (29 nov 2026): pastila fiecărui autor; producătorul executiv vine ultimul. */
   contributori?: AutorPiesa[];
   echipa?: AutorPiesa[];
+  /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
+  corectieVolum?: number | null;
 }
 
 export interface SesiunePentruUrcare {
@@ -343,6 +354,19 @@ function CardPiesa(props: {
   const sesiune = useSesiune();
   const p = () => props.piesa;
   const membri = () => p().contributori ?? p().echipa ?? [];
+  let audio: HTMLAudioElement | undefined;
+
+  // Volumul egalat (`volumEgalat.ts`): la `<audio>` ajunge factorul piesei. Doar la montare și când se schimbă fișierul
+  // (MP3 înlocuit = altă măsurătoare), nu la fiecare redare: altfel ar călca volumul ales de om din controalele native.
+  // ⚠️ Bara de volum a controalelor native e chiar `audio.volume`, deci ea ARATĂ corecția și, mutată de om, o înlocuiește.
+  // N-o putem ascunde fără un player al nostru în locul controalelor browserului.
+  // ⚠️ Cheie text, nu obiectul piesei: like-ul și votul înlocuiesc obiectul, iar asta n-are voie să reseteze volumul.
+  const cheieVolum = createMemo(() => `${p().url}|${p().corectieVolum ?? 1}`);
+  createEffect(
+    on(cheieVolum, () => {
+      if (audio) audio.volume = volumAuzit(1, p().corectieVolum);
+    }),
+  );
 
   async function like() {
     const inainte = { amDatLike: p().amDatLike, nrLikes: p().nrLikes };
@@ -512,7 +536,10 @@ function CardPiesa(props: {
       {/* `preload="none"`: o listă de zece piese ar fi tras zece MP3-uri la deschiderea filei. */}
       {/* Înscris în `redareUnica.ts`: pornit aici, tac piesa de pe cardul sesiunii și ascultarea din formular. */}
       <audio
-        ref={(el) => onCleanup(oSinguraPiesa(el))}
+        ref={(el) => {
+          audio = el;
+          onCleanup(oSinguraPiesa(el));
+        }}
         controls
         preload="none"
         src={p().url}

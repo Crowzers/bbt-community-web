@@ -1,9 +1,10 @@
-import { Show, createSignal, onCleanup } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup } from "solid-js";
 
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { C } from "./cont/ui";
 import { formateazaDurata } from "./vocal/nume";
+import { volumAuzit } from "./volumEgalat";
 
 export type UltimaPiesa = {
   id: string;
@@ -12,6 +13,8 @@ export type UltimaPiesa = {
   copertaUrl: string | null;
   durata: number | null;
   sursa: string | null;
+  /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
+  corectieVolum?: number | null;
 };
 
 /**
@@ -32,6 +35,12 @@ export function PiesaProfil(props: {
   let audio!: HTMLAudioElement;
 
   onCleanup(() => audio.pause());
+
+  // Volumul egalat: cardul n-are bară de volum, deci la `<audio>` ajunge doar factorul piesei, ca o piesă masterizată
+  // prea tare să nu sară peste celelalte. Refăcut când cardul primește altă piesă.
+  createEffect(() => {
+    audio.volume = volumAuzit(1, props.piesa.corectieVolum);
+  });
 
   const total = () => durata() || props.piesa.durata || 0;
   const rest = () => props.total - 1;

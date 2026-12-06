@@ -8,6 +8,7 @@ import { Symbol } from "@revolt/ui/components/utils/Symbol";
 import { PlicVinyl } from "../PlicVinyl";
 import { UN_RAND } from "../telefon";
 import { cerereCont } from "../tokenBbt";
+import { volumAuzit } from "../volumEgalat";
 
 import { useSesiune } from "./date";
 import { ButonDescarcaPiesa } from "./ButonDescarcaPiesa";
@@ -23,6 +24,8 @@ type PiesaMea = {
   ascunsa?: boolean;
   camp?: { nume: string; imgUrl?: string | null } | null;
   challenge?: { titlu: string } | null;
+  /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
+  corectieVolum?: number | null;
 };
 
 /** Volumul rămâne de la o deschidere la alta. ⚠️ `localStorage` poate lipsi sau arunca: e doar o comoditate. */
@@ -92,7 +95,6 @@ export function Piese() {
 
   const audio = new Audio();
   audio.preload = "none";
-  audio.volume = volumSalvat();
   const [curenta, setCurenta] = createSignal<PiesaMea>();
   const [canta, setCanta] = createSignal(false);
   const [seIncarca, setSeIncarca] = createSignal(false);
@@ -100,7 +102,9 @@ export function Piese() {
   const [lungime, setLungime] = createSignal(0);
   const [aPicat, setAPicat] = createSignal(false);
   const [eroareDescarcare, setEroareDescarcare] = createSignal<string | null>(null);
-  const [volum, setVolum] = createSignal(audio.volume);
+  // ⚠️ `volum` e volumul OMULUI, cel de pe bară și din `localStorage`; la `<audio>` ajunge înmulțit cu factorul piesei
+  // curente (`volumAuzit`), ca piesele masterizate prea tare să nu sară peste celelalte. Bara nu arată niciodată corecția.
+  const [volum, setVolum] = createSignal(volumSalvat());
   const [mut, setMut] = createSignal(false);
   const [amestecate, setAmestecate] = createSignal<PiesaMea[]>();
   const [repeta, setRepeta] = createSignal<"nu" | "tot" | "una">("nu");
@@ -113,6 +117,8 @@ export function Piese() {
     setAPicat(false);
     if (curenta()?.id !== p.id) {
       audio.src = p.url;
+      // Piesă nouă, factor nou: volumul omului rămâne, se schimbă doar cât de tare iese piesa asta.
+      audio.volume = volumAuzit(volum(), p.corectieVolum);
       setCurenta(p);
       setPozitie(0);
       setLungime(p.duration ?? 0);
@@ -165,7 +171,7 @@ export function Piese() {
   const comutaRepetarea = () =>
     setRepeta((r) => ({ nu: "tot", tot: "una", una: "nu" } as const)[r]);
   const schimbaVolumul = (v: number) => {
-    audio.volume = v;
+    audio.volume = volumAuzit(v, curenta()?.corectieVolum);
     audio.muted = false;
     setVolum(v);
     setMut(false);

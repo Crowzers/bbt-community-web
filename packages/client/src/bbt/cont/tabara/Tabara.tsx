@@ -19,6 +19,7 @@ import { Symbol } from "@revolt/ui/components/utils/Symbol";
 import { BBT_SITE_URL } from "../../config";
 import { InelNivel } from "../../InelNivel";
 import { cerereCont } from "../../tokenBbt";
+import { volumAuzit } from "../../volumEgalat";
 import {
   inDesfasurare,
   lei,
@@ -1284,6 +1285,9 @@ function FilaSesiuni(props: {
     if (audio.dataset.piesa !== p.id) {
       audio.src = p.url;
       audio.dataset.piesa = p.id;
+      // Volumul egalat (`volumEgalat.ts`): cardul n-are bară de volum, deci la `<audio>` ajunge doar factorul piesei, ca
+      // o piesă masterizată prea tare să nu sară peste celelalte.
+      audio.volume = volumAuzit(1, p.corectieVolum);
     }
     void audio.play().catch(() => setCantaId(null));
   };
