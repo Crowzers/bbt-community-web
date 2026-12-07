@@ -20,6 +20,13 @@ overrides:
   # newer versions support scrolling ancestors in DOM
   # future todo: drop or fork solid-dnd-directive
   "svelte-dnd-action": "^0.9.79"
+  # BBT, 7 dec 2026 (auditul de securitate): o singura copie, cea reparata. Fara override, pluginurile
+  # prosemirror-* tineau copia veche langa cea noua, iar doua prosemirror-view in acelasi editor se calca.
+  # prosemirror-view <1.42.3: XSS la lipire (GHSA-c8x8-7fp4-3x9w); linkify-it <=5.0.1: DoS din textul
+  # mesajelor (GHSA-22p9-wv53-3rq4, GHSA-v245-v573-v5vm); mdast-util-to-hast <13.2.1: `class` necuratat.
+  "prosemirror-view": "^1.42.3"
+  "linkify-it": "^5.0.2"
+  "mdast-util-to-hast": "^13.2.1"
 
 patchedDependencies:
   livekit-client: patches/livekit-client.patch
