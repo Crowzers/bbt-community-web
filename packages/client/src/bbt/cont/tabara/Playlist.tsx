@@ -21,11 +21,12 @@ import { ButonDescarcaPiesa } from "../ButonDescarcaPiesa";
 import { tierPentruNumar } from "./continut";
 import { oSinguraPiesa } from "./redareUnica";
 import {
+  type FelVot,
   type StareVot,
   AiVotat,
-  BareVot,
+  candVot,
+  CatiAuVotat,
   FereastraVot,
-  PastilaCeas,
   RezultatVot,
   useVotParty,
 } from "./VotParty";
@@ -39,11 +40,13 @@ import {
  * știa din ce studio vine.
  *
  * Reguli păstrate dinadins:
- * - Votul de Banger se dă DOAR la listening party (3 dec 2026): 10 minute de la „Pornește votul” din admin, cu starea
- *   de la server (`VotParty.tsx`). Până atunci hub-ul își socotea singur „votul e închis” din `dataEnd`.
+ * - Votul de Banger se dă DUPĂ party (7 dec 2026): se deschide singur a doua zi la 12:00 și se închide în ziua
+ *   următoare la 20:00, cu starea de la server (`VotParty.tsx`). 3 – 7 dec ținea 10 minute la party, cu ceas și bare
+ *   live; până pe 3 dec hub-ul își socotea singur „votul e închis” din `dataEnd`.
  * - Votul e FINAL și UNIC per tabără: atingerea deschide o confirmare, iar după trimitere nu se mai mută și nu se mai
- *   retrage. Serverul întoarce contorul tuturor pieselor.
- * - Barele live apar doar după vot (P8): înainte omul alege piesa, nu clasamentul.
+ *   retrage.
+ * - Cât e votul deschis, voturile sunt ASCUNSE pentru toată tabăra, inclusiv pentru cine a votat (7 dec 2026): fără
+ *   bare, fără cifre, fără ordinea după voturi. Câștigătorul se anunță la 20:00. Până pe 7 dec cine votase vedea barele.
  * - Piesa ta (la care ai contribuit) nu o poți vota, dar o poți ascunde de pe profilurile publice.
  * - Live: orice urcare/vot/like de la altcineva, pornirea și închiderea votului emit un eveniment, iar noi recitim
  *   lista și votul, pe același flux.
@@ -121,6 +124,11 @@ export function Playlist(props: {
   campId: string;
   /** Starea votului din `info`, până răspunde `vot-party`. Lipsă = admin mai vechi. */
   stareVot?: StareVot;
+  /** Din `info` (7 dec 2026): felul votului și fereastra lui, până răspunde `vot-party`. */
+  felVot?: FelVot | null;
+  dataEnd: string;
+  deLaInfo?: string | null;
+  panaLaInfo?: string | null;
   /** Doar participanții votează; producătorul executiv și echipa văd votul (serverul cere înscrierea plătită). */
   votant: boolean;
   initiale: Piesa[];
@@ -150,7 +158,7 @@ export function Playlist(props: {
   // reia lista, ca să nu fie două conexiuni.
   const {
     vot,
-    ramasMs,
+    acum,
     reincarca: reiaVotul,
   } = useVotParty({
     campId: () => props.campId,
@@ -159,6 +167,14 @@ export function Playlist(props: {
     laSchimbare: reincarca,
   });
   const stareVot = (): StareVot => vot()?.stare ?? props.stareVot ?? "nepornit";
+  const deschideLa = () => vot()?.deschideLa ?? props.deLaInfo ?? null;
+  const seInchideLa = () => vot()?.seInchideLa ?? props.panaLaInfo ?? null;
+  // Ca în fila Info: „Votul începe…” doar din ziua party-ului.
+  const asteaptaVotul = () =>
+    stareVot() === "nepornit" &&
+    (vot()?.fel ?? props.felVot) === "dupaParty" &&
+    !!deschideLa() &&
+    Date.now() >= Date.parse(props.dataEnd);
   const votulMeu = () =>
     vot()?.votulMeu ?? piese().find((p) => p.votulMeu)?.id ?? null;
   const titluVotat = () => {
@@ -176,6 +192,25 @@ export function Playlist(props: {
 
   return (
     <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+      <Show when={asteaptaVotul()}>
+        <Card
+          style={{
+            padding: "16px",
+            display: "flex",
+            "flex-direction": "column",
+            gap: "8px",
+          }}
+        >
+          <p style={TITLU_VOT}>
+            Votul de Banger începe {candVot(deschideLa()!, acum())}
+          </p>
+          <Show when={props.votant}>
+            <p style={{ margin: 0, color: C.stins, "font-size": "16px" }}>
+              Primești o notificare și un email când se deschide.
+            </p>
+          </Show>
+        </Card>
+      </Show>
       <Show when={stareVot() === "deschis"}>
         <Card
           style={{
@@ -185,34 +220,32 @@ export function Playlist(props: {
             gap: "12px",
           }}
         >
-          <div
-            style={{ display: "flex", "align-items": "center", gap: "12px" }}
-          >
-            <p
-              style={{
-                margin: 0,
-                flex: 1,
-                color: C.text,
-                "font-size": "18px",
-                "font-weight": 700,
-              }}
-            >
-              Votul de Banger
-            </p>
-            <PastilaCeas ms={ramasMs()} />
-          </div>
+          <p style={TITLU_VOT}>Votul de Banger</p>
           <Show
-            when={!(props.votant && !votulMeu())}
+            when={votulMeu()}
             fallback={
-              <p style={{ margin: 0, color: C.stins, "font-size": "16px" }}>
-                Alege piesa serii. Ai un singur vot și nu-l mai poți schimba.
-              </p>
+              <>
+                <p style={{ margin: 0, color: C.stins, "font-size": "16px" }}>
+                  {seInchideLa()
+                    ? `${props.votant ? "Poți vota" : "Votul e deschis"} până ${candVot(seInchideLa()!, acum(), { cuData: true })}.`
+                    : "Votul e deschis."}
+                  {props.votant
+                    ? " Ai un singur vot și nu-l mai poți schimba."
+                    : " Câștigătorul se anunță atunci."}
+                </p>
+                <CatiAuVotat vot={vot()} />
+                <p style={{ margin: "6px 0 0", color: C.stins, "font-size": "16px" }}>
+                  Voturile se văd după ce se închide votul.
+                </p>
+              </>
             }
           >
-            <Show when={votulMeu()}>
-              <AiVotat titlu={titluVotat()} />
-            </Show>
-            <Show when={vot()}>{(v) => <BareVot vot={v()} />}</Show>
+            {/* ⚠️ Fără bare și fără cifre după vot (7 dec 2026): până pe 7 dec cine votase vedea barele live. Votul ține
+                două zile, iar rezultatul s-ar fi scurs pe grup și ultimii ar fi votat după cine conduce. */}
+            <AiVotat
+              titlu={titluVotat()}
+              anuntLa={seInchideLa() ? candVot(seInchideLa()!, acum()) : null}
+            />
           </Show>
         </Card>
       </Show>
@@ -320,7 +353,9 @@ export function Playlist(props: {
               setPiese((l) =>
                 l.map((x) => ({
                   ...x,
-                  nrVoturi: r.voturi[x.id] ?? 0,
+                  // ⚠️ Din 7 dec 2026 serverul trimite `voturi: {}` cât e votul deschis: `voturi[id] ?? 0` ar fi pus
+                  // „0” peste tot. Cu voturile ascunse, contorul rămâne `null` (nu se arată).
+                  nrVoturi: r.voturiAscunse ? null : (r.voturi[x.id] ?? 0),
                   votulMeu: x.id === r.votulMeu,
                 })),
               );
@@ -492,7 +527,8 @@ function CardPiesa(props: {
               <span>Studio {p().studio}</span>
             </Show>
             <span>Urcată de {numeAutor(p().uploadedBy)}</span>
-            {/* `null` = clasamentul ascuns cât omul n-a votat (21 nov 2026): nu arătăm nici „Fără voturi încă”. */}
+            {/* `null` = clasamentul ascuns cât e votul deschis, pentru toți (7 dec 2026; 21 nov – 7 dec doar cât omul n-a
+                votat): nu arătăm nici „Fără voturi încă”. */}
             <Show when={p().nrVoturi !== null}>
               <span
                 style={{
@@ -723,3 +759,10 @@ function InsignaBanger(props: { nr: number }) {
     </span>
   );
 }
+
+const TITLU_VOT = {
+  margin: 0,
+  color: C.text,
+  "font-size": "18px",
+  "font-weight": 700,
+} as const;

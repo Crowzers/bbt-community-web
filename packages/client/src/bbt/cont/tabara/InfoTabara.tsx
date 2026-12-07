@@ -10,9 +10,11 @@ import type { LinkuriNavigare } from "../tipuri";
 import { Buton, C, Card } from "../ui";
 
 import {
+  type FelVot,
   type StareVot,
-  eZiuaParty,
-  PastilaCeas,
+  AiVotat,
+  candVot,
+  CatiAuVotat,
   RezultatVot,
   useVotParty,
 } from "./VotParty";
@@ -305,24 +307,35 @@ export function CeIeiCuTine(props: { lista: string[] }) {
 }
 
 /**
- * Votul de Banger, sus în fila Info (3 dec 2026): se dă doar la listening party, 10 minute de la „Pornește votul”.
- * Nepornit = doar în ziua party-ului, un rând despre cum se votează. Deschis = ceasul și drumul la piese. Închis =
- * câștigătoarea. Starea vine de la server (`vot-party`, cu rezerva `votBangerStare` din `info`), ca pe site și în aplicație.
+ * Votul de Banger, sus în fila Info. Din 7 dec 2026 se dă DUPĂ party: se deschide singur a doua zi la 12:00 și se închide
+ * în ziua următoare la 20:00, ora României (`admin/docs/plans/2026-12-07-vot-dupa-party-design.md`, §3). Nepornit = din
+ * ziua party-ului, când începe votul. Deschis = până când se poate vota și drumul la piese, fără ceas pe secunde și fără
+ * cifre: voturile sunt ascunse pentru toată tabăra până la 20:00. Închis = câștigătoarea. Starea vine de la server
+ * (`vot-party`, cu rezerva din `info`), ca pe site și în aplicație.
+ * ⚠️ 3 – 7 dec votul ținea 10 minute la party, cu ceas mm:ss; tabăra din 6 dec (`fel: 'laParty'`) e deja închisă și arată
+ * doar câștigătoarea.
  */
 export function BlocVot(props: {
   campId: string;
   dataEnd: string;
   stareInfo?: StareVot;
+  /** Din `info` (7 dec 2026): felul votului și fereastra lui, până răspunde `vot-party`. Lipsă = admin mai vechi. */
+  felInfo?: FelVot | null;
+  deLaInfo?: string | null;
+  panaLaInfo?: string | null;
   /** Doar participanții votează; producătorul executiv și echipa doar văd. */
   votant: boolean;
   coperta: (songId: string, coverUrl: string | null) => string | null;
   laPiese: () => void;
 }) {
   const dinInfo = () => props.stareInfo ?? "nepornit";
-  const ziuaParty = () => eZiuaParty(props.dataEnd);
-  // O tabără veche, fără vot pornit, nu cere nimic. Votul închis se citește o dată (câștigătoarea nu se mai schimbă).
-  const activ = () => dinInfo() !== "nepornit" || ziuaParty();
-  const { vot, ramasMs } = useVotParty({
+  // „Votul începe mâine la 12:00” se arată din ziua party-ului (ultima zi), nu din timpul taberei: atunci n-ar spune nimic.
+  // `dataEnd` e miezul nopții UTC al ultimei zile (02:00-03:00 la noi), deci prinde toată ziua party-ului.
+  const dupaParty = () =>
+    props.felInfo === "dupaParty" && Date.now() >= Date.parse(props.dataEnd);
+  // O tabără veche, fără vot, nu cere nimic. Votul închis se citește o dată (câștigătoarea nu se mai schimbă).
+  const activ = () => dinInfo() !== "nepornit" || dupaParty();
+  const { vot, acum } = useVotParty({
     campId: () => props.campId,
     activ,
     urmareste: () => activ() && dinInfo() !== "inchis",
@@ -330,6 +343,8 @@ export function BlocVot(props: {
   const stare = () => vot()?.stare ?? dinInfo();
   const votat = () => vot()?.piese.find((p) => p.id === vot()?.votulMeu);
   const poateVota = () => props.votant && !votat();
+  const deschideLa = () => vot()?.deschideLa ?? props.deLaInfo ?? null;
+  const seInchideLa = () => vot()?.seInchideLa ?? props.panaLaInfo ?? null;
 
   const bloc: JSX.CSSProperties = {
     "border-radius": "28px",
@@ -342,36 +357,53 @@ export function BlocVot(props: {
 
   return (
     <Switch>
-      <Match when={stare() === "nepornit" && ziuaParty()}>
-        <div style={bloc}>
-          <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
-            Votul de Banger se dă la listening party: 10 minute, după ce
-            ascultați toate piesele.
-          </p>
-        </div>
+      <Match when={stare() === "nepornit" && dupaParty() && deschideLa()}>
+        {(la) => (
+          <div style={bloc}>
+            <p style={{ ...TITLU, margin: 0 }}>
+              Votul de Banger începe {candVot(la(), acum())}
+            </p>
+            <Show when={props.votant}>
+              <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
+                Primești o notificare și un email când se deschide.
+              </p>
+            </Show>
+          </div>
+        )}
       </Match>
       <Match when={stare() === "deschis"}>
         <div style={bloc}>
-          <div
-            style={{ display: "flex", "align-items": "center", gap: "12px" }}
+          <p style={{ ...TITLU, margin: 0 }}>Votul de Banger e deschis</p>
+          <Show
+            when={votat()}
+            fallback={
+              <>
+                <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
+                  {seInchideLa()
+                    ? `${poateVota() ? "Poți vota" : "Votul e deschis"} până ${candVot(seInchideLa()!, acum(), { cuData: true })}.`
+                    : "Votul e deschis."}
+                  {poateVota()
+                    ? " Ai un singur vot și nu-l mai poți schimba."
+                    : " Câștigătorul se anunță atunci."}
+                </p>
+                <CatiAuVotat vot={vot()} />
+              </>
+            }
           >
-            <p style={{ ...TITLU, margin: 0, flex: 1 }}>
-              Votul de Banger a pornit
-            </p>
-            <PastilaCeas ms={ramasMs()} />
-          </div>
-          <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
-            {votat()
-              ? `Ai votat „${votat()!.titlu}”.`
-              : poateVota()
-                ? "Alege piesa serii. Ai un singur vot și nu-l mai poți schimba."
-                : "Voturile se văd live la piese."}
-          </p>
-          <div style={{ display: "flex" }}>
-            <Buton piele="roz" onClick={() => props.laPiese()}>
-              {poateVota() ? "Votează acum" : "Vezi cum stă votul"}
-            </Buton>
-          </div>
+            {(v) => (
+              <AiVotat
+                titlu={v().titlu}
+                anuntLa={seInchideLa() ? candVot(seInchideLa()!, acum()) : null}
+              />
+            )}
+          </Show>
+          <Show when={poateVota()}>
+            <div style={{ display: "flex" }}>
+              <Buton piele="roz" onClick={() => props.laPiese()}>
+                Votează acum
+              </Buton>
+            </div>
+          </Show>
         </div>
       </Match>
       <Match when={stare() === "inchis"}>

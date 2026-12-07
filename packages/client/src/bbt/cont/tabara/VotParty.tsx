@@ -1,5 +1,4 @@
 import {
-  For,
   JSX,
   Show,
   createEffect,
@@ -18,27 +17,43 @@ import { Buton, C, Fereastra } from "../ui";
 import { deschideStreamCont } from "./streamCont";
 
 /**
- * BBT: votul de Banger de la listening party (3 dec 2026), în hub: echipa apasă „Pornește votul” din admin, votul ține
- * 10 minute și se închide singur, iar votul e FINAL. Design: `admin/docs/plans/2026-12-03-vot-live-la-party-design.md`
- * din monorepo, schițele în `reports/vot-party-schite.html` (secțiunea 4). Același comportament în aplicație
- * (`mobil/src/cont/VotParty.tsx`).
+ * BBT: votul de Banger în hub, DUPĂ party (7 dec 2026): se deschide singur a doua zi după party la 12:00 și se închide în
+ * ziua următoare la 20:00, ora României, iar votul e FINAL. Cât e deschis, voturile sunt ascunse pentru toată tabăra,
+ * inclusiv pentru cine a votat: câștigătorul se anunță la 20:00. Design: `admin/docs/plans/2026-12-07-vot-dupa-party-design.md`
+ * din monorepo (§3, textele). Același comportament în aplicație (`mobil/src/cont/VotParty.tsx`).
  *
- * ⚠️ Până pe 3 dec hub-ul își socotea singur „votul e închis” din `dataEnd`. Starea vine acum DOAR de la server
+ * Istoria, ca să nu se repornească fără cerere: 3 – 7 dec votul ținea 10 minute la party, pornit de echipă, cu ceas mm:ss
+ * și bare live. La primul party real au votat 16 din 26 („nimeni nu poate să voteze fix atunci pentru că e prea beat”).
+ * Ceasul și barele au plecat: un ceas cu minute pe 32 de ore n-are sens, iar barele ar fi arătat cine conduce.
+ *
+ * ⚠️ Până pe 3 dec hub-ul își socotea singur „votul e închis” din `dataEnd`. Starea vine DOAR de la server
  * (`camps/[id]/vot-party`, cu rezerva `votBangerStare` din `info`).
  */
 
 export type StareVot = "nepornit" | "deschis" | "inchis";
+/** `dupaParty`: votul de după party (din 7 dec 2026). `laParty`: votul de 10 minute de la party (doar tabăra din 6 dec). */
+export type FelVot = "dupaParty" | "laParty";
 
-/** Forma din `StareVotParty` (`admin/lib/votParty.ts`), plus `votulMeu`. Un câmp nou acolo se adaugă și aici. */
+/**
+ * Forma din `StareVotParty` (`admin/lib/votParty.ts`), plus `votulMeu`. Un câmp nou acolo se adaugă și aici.
+ * ⚠️ Din 7 dec 2026 `nrVoturi` vine 0 cât e votul deschis (`voturiAscunse`): nu înseamnă nimic și nu se arată.
+ */
 export interface VotParty {
   stare: StareVot;
+  /** `null` = tabăra n-are vot. Lipsă = admin mai vechi. */
+  fel?: FelVot | null;
+  deschideLa?: string | null;
+  /** Câmp vechi (= `deschideLa`), păstrat de server pentru aplicațiile instalate. */
   pornitLa: string | null;
   seInchideLa: string | null;
-  /** Ora serverului: ceasul de pe ecran se ține după ea, nu după ceasul calculatorului. */
+  /** Ora serverului: „azi”, „mâine” și trecerea la deschis/închis se țin după ea, nu după ceasul calculatorului. */
   acum: string;
+  /** Câmp vechi, nefolosit din 7 dec 2026 (era ceasul de 10 minute). */
   durataMinute: number;
   auVotat: number;
   potVota: number;
+  /** `true` cât e votul deschis: `nrVoturi` vine 0 pentru toată tabăra. */
+  voturiAscunse?: boolean;
   piese: {
     id: string;
     titlu: string;
@@ -55,11 +70,12 @@ export interface VotParty {
 }
 
 /**
- * Starea votului, reluată la fiecare `changed` de pe fluxul playlistului (vot nou, pornire, închidere) și la zero pe ceas.
- * `activ` = merită cerută; `urmareste` = ține fluxul deschis. `laSchimbare` primește aceleași semnale, ca fila Piese să-și
- * reia lista pe aceeași conexiune, nu pe a doua.
+ * Starea votului, reluată la fiecare `changed` de pe fluxul playlistului (vot nou, deschidere, închidere) și la ora
+ * deschiderii sau a închiderii. `activ` = merită cerută; `urmareste` = ține fluxul deschis. `laSchimbare` primește
+ * aceleași semnale, ca fila Piese să-și reia lista pe aceeași conexiune, nu pe a doua. `acum` = ora serverului, pentru
+ * „azi” / „mâine” din texte.
  *
- * ⚠️ Ceasul merge după ora SERVERULUI (`acum` din răspuns): un calculator cu ora greșită ar fi arătat votul închis cât încă
+ * ⚠️ Ora merge după ora SERVERULUI (`acum` din răspuns): un calculator cu ora greșită ar fi arătat votul închis cât încă
  * se putea vota. ⚠️ Cererile și fluxul pornesc în `untrack`: citesc sesiunea, iar efectul n-are voie să se refacă după ea.
  */
 export function useVotParty(o: {
@@ -119,168 +135,133 @@ export function useVotParty(o: {
     onCleanup(() => flux.inchide());
   });
 
-  const seInchideLa = createMemo(() => {
+  // Următoarea schimbare de stare: deschiderea (12:00) sau închiderea (20:00). Fără ceas pe secunde (7 dec 2026): votul
+  // ține ~32 de ore. Ora se reia cel mult la 30 de secunde, ca „azi” / „mâine” să treacă la miezul nopții și pagina să
+  // prindă ora fixă fără un temporizator de o zi (browserul îl amână oricum într-o filă din fundal).
+  const granita = createMemo(() => {
     const v = vot();
-    return v?.stare === "deschis" && v.seInchideLa
-      ? Date.parse(v.seInchideLa)
-      : null;
+    const deschideLa = v?.deschideLa ?? v?.pornitLa ?? null;
+    if (v?.stare === "nepornit" && deschideLa) return Date.parse(deschideLa);
+    if (v?.stare === "deschis" && v.seInchideLa)
+      return Date.parse(v.seInchideLa);
+    return null;
+  });
+  const acumServer = () => acum() + decalaj();
+  const trecut = createMemo(() => {
+    const g = granita();
+    return g != null && acumServer() >= g;
   });
   createEffect(() => {
-    if (seInchideLa() == null) return;
-    const t = setInterval(() => setAcum(Date.now()), 1000);
-    onCleanup(() => clearInterval(t));
+    const g = granita();
+    if (g == null || trecut()) return;
+    const t = setTimeout(
+      () => setAcum(Date.now()),
+      Math.max(250, Math.min(30_000, g - acumServer())),
+    );
+    onCleanup(() => clearTimeout(t));
   });
-  const ramasMs = () => {
-    const s = seInchideLa();
-    return s == null ? null : Math.max(0, s - (acum() + decalaj()));
-  };
 
-  // La zero, starea se reia: prima citire de după închidere încoronează piesa pe server. A doua încercare, peste câteva
-  // secunde, prinde cazul în care serverul încă spunea „deschis” (câteva sute de milisecunde de rețea).
-  const laZero = createMemo(() => ramasMs() === 0);
+  // La oră, starea se reia: prima citire de după închidere încoronează piesa pe server. A doua încercare, peste câteva
+  // secunde, prinde cazul în care serverul încă spunea starea veche (câteva sute de milisecunde de rețea).
   createEffect(() => {
-    if (!laZero()) return;
+    if (!trecut()) return;
     semnal();
     const t = setTimeout(() => untrack(() => void reincarca()), 3000);
     onCleanup(() => clearTimeout(t));
   });
 
-  return { vot, ramasMs, reincarca };
+  return { vot, acum: acumServer, reincarca };
 }
 
-/** „9:05” */
-export const ceas = (ms: number) => {
-  const sec = Math.ceil(ms / 1000);
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-};
+// ─── Ziua și ora, pe ceasul României ─────────────────────────────────────────
+
+const LUNI = [
+  "ianuarie",
+  "februarie",
+  "martie",
+  "aprilie",
+  "mai",
+  "iunie",
+  "iulie",
+  "august",
+  "septembrie",
+  "octombrie",
+  "noiembrie",
+  "decembrie",
+];
+const ZILE = [
+  "duminică",
+  "luni",
+  "marți",
+  "miercuri",
+  "joi",
+  "vineri",
+  "sâmbătă",
+];
 
 /**
- * Ziua listening party-ului: ultima zi a taberei. `dataEnd` e miezul nopții UTC (02:00-03:00 la noi), iar party-ul se
- * poate termina după miezul nopții, deci fereastra ține până dimineața zilei de după. Ca în aplicație.
+ * Ziua și ora pe ceasul României, oriunde ar fi omul: votul se închide la 20:00 în România, iar un om plecat după tabără la
+ * Londra ar fi citit „19:00” lângă un anunț care spune 20:00. (Aplicația socotește la fel fără `Intl`, care pe Hermes nu e
+ * sigur cu fus orar; în browser e.)
  */
-export function eZiuaParty(dataEnd: string, acum = Date.now()) {
-  const inceput = Date.parse(dataEnd);
-  return acum >= inceput && acum < inceput + 30 * 60 * 60 * 1000;
+const partiRomania = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Bucharest",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+function peCeasulRomaniei(ms: number) {
+  const p = Object.fromEntries(
+    partiRomania.formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
+  );
+  return {
+    zi: Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)),
+    ora: `${p.hour}:${p.minute}`,
+  };
 }
 
-const voturi = (n: number) => `${n} ${n === 1 ? "vot" : "voturi"}`;
+/**
+ * Când se deschide sau se închide votul, pentru texte: „azi la 12:00”, „mâine la 20:00”, iar mai departe ziua:
+ * „luni la 20:00” sau, cu `cuData`, „luni, 14 decembrie, la 20:00”. `acum` = ora serverului. Ca în aplicație.
+ */
+export function candVot(
+  iso: string,
+  acum: number,
+  o: { cuData?: boolean } = {},
+) {
+  const t = peCeasulRomaniei(Date.parse(iso));
+  const zile = Math.round((t.zi - peCeasulRomaniei(acum).zi) / 86_400_000);
+  if (zile === 0) return `azi la ${t.ora}`;
+  if (zile === 1) return `mâine la ${t.ora}`;
+  const d = new Date(t.zi);
+  const zi = ZILE[d.getUTCDay()];
+  // Peste o săptămână, ziua singură ar fi ambiguă: atunci merge și data.
+  if (o.cuData || zile < 0 || zile > 6)
+    return `${zi}, ${d.getUTCDate()} ${LUNI[d.getUTCMonth()]}, la ${t.ora}`;
+  return `${zi} la ${t.ora}`;
+}
 
-/** Pastila neagră a ceasului, „⏱ 9:12”, ca în schiță. */
-export function PastilaCeas(props: { ms: number | null }) {
+/** „16 din 26 au votat”. Doar numărul celor care au votat, nu și pe ce piesă: clasamentul rămâne ascuns până la 20:00. */
+export function CatiAuVotat(props: { vot: VotParty | null }) {
   return (
-    <Show when={props.ms !== null}>
-      <span
-        aria-label={`Votul se închide în ${ceas(props.ms ?? 0)}`}
-        style={{
-          display: "inline-flex",
-          "align-items": "center",
-          gap: "6px",
-          "flex-shrink": 0,
-          padding: "6px 12px",
-          "border-radius": "999px",
-          background: C.negru,
-          color: C.peNegru,
-          "font-size": "14px",
-          "font-weight": 700,
-          "font-variant-numeric": "tabular-nums",
-        }}
-      >
-        <Symbol size={16}>timer</Symbol>
-        {ceas(props.ms ?? 0)}
-      </span>
+    <Show when={props.vot && props.vot.potVota > 0}>
+      <p style={{ margin: 0, color: C.stins, "font-size": "14px" }}>
+        {props.vot!.auVotat} din {props.vot!.potVota} au votat
+      </p>
     </Show>
   );
 }
 
-/** Barele live, după vot (P8): fiecare piesă, în ordinea ascultării, cu bara proporțională cu piesa din frunte. */
-export function BareVot(props: { vot: VotParty }) {
-  const max = () => Math.max(1, ...props.vot.piese.map((p) => p.nrVoturi));
-  return (
-    <div style={{ display: "flex", "flex-direction": "column", gap: "10px" }}>
-      <div>
-        <p
-          style={{
-            margin: 0,
-            color: C.text,
-            "font-size": "16px",
-            "font-weight": 700,
-          }}
-        >
-          Cum stă votul
-        </p>
-        <p style={{ margin: "2px 0 0", color: C.stins, "font-size": "14px" }}>
-          {props.vot.auVotat} din {props.vot.potVota} au votat
-        </p>
-      </div>
-      <For each={props.vot.piese}>
-        {(p) => (
-          <div
-            aria-label={`${p.titlu}, ${voturi(p.nrVoturi)}`}
-            style={{ display: "flex", "align-items": "center", gap: "12px" }}
-          >
-            <div
-              style={{
-                flex: 1,
-                "min-width": 0,
-                display: "flex",
-                "flex-direction": "column",
-                gap: "6px",
-              }}
-            >
-              <span
-                style={{
-                  color: C.text,
-                  "font-size": "16px",
-                  "font-weight": 600,
-                  overflow: "hidden",
-                  "text-overflow": "ellipsis",
-                  "white-space": "nowrap",
-                }}
-              >
-                {p.titlu}
-              </span>
-              <span
-                style={{
-                  display: "block",
-                  height: "10px",
-                  "border-radius": "999px",
-                  background: C.fundal,
-                  overflow: "hidden",
-                }}
-              >
-                <span
-                  style={{
-                    display: "block",
-                    height: "100%",
-                    width: `${(p.nrVoturi / max()) * 100}%`,
-                    "border-radius": "999px",
-                    background: C.roz,
-                    transition: "width 300ms ease",
-                  }}
-                />
-              </span>
-            </div>
-            <span
-              style={{
-                "min-width": "32px",
-                "text-align": "right",
-                color: C.text,
-                "font-size": "20px",
-                "font-weight": 700,
-                "font-variant-numeric": "tabular-nums",
-              }}
-            >
-              {p.nrVoturi}
-            </span>
-          </div>
-        )}
-      </For>
-    </div>
-  );
-}
+const voturi = (n: number) => `${n} ${n === 1 ? "vot" : "voturi"}`;
 
-/** „Ai votat „Titlu”.”, cu bifa, ca în schiță. */
-export function AiVotat(props: { titlu: string }) {
+/**
+ * „Ai votat „Titlu”.”, cu bifa, ca în schiță, și sub el când se anunță câștigătorul. ⚠️ Fără bare și fără cifre după vot
+ * (7 dec 2026): până la 20:00 nici cine a votat nu vede cum stă votul.
+ */
+export function AiVotat(props: { titlu: string; anuntLa?: string | null }) {
   return (
     <div
       style={{
@@ -307,9 +288,23 @@ export function AiVotat(props: { titlu: string }) {
       >
         <Symbol size={18}>check</Symbol>
       </span>
-      <span style={{ color: C.text, "font-size": "16px", "font-weight": 600 }}>
-        Ai votat „{props.titlu}”.
-      </span>
+      <div style={{ "min-width": 0 }}>
+        <p
+          style={{
+            margin: 0,
+            color: C.text,
+            "font-size": "16px",
+            "font-weight": 600,
+          }}
+        >
+          Ai votat „{props.titlu}”.
+        </p>
+        <Show when={props.anuntLa}>
+          <p style={{ margin: "2px 0 0", color: C.stins, "font-size": "16px" }}>
+            Câștigătorul se anunță {props.anuntLa}.
+          </p>
+        </Show>
+      </div>
     </div>
   );
 }
@@ -328,7 +323,8 @@ export function RezultatVot(props: {
           when={castig()}
           fallback={
             <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
-              Nicio piesă n-a strâns minimum {v().minimVoturi} voturi, deci tabăra n-are Banger.
+              Nicio piesă n-a strâns minimum {v().minimVoturi} voturi, așa că
+              tabăra n-are Big Banger.
             </p>
           }
         >
@@ -391,9 +387,14 @@ const COPERTA: JSX.CSSProperties = {
 export function FereastraVot(props: {
   piesa: { id: string; titlu: string; coperta: string | null };
   laInchidere: () => void;
+  /**
+   * ⚠️ Din 7 dec 2026 serverul întoarce `voturi: {}` și `voturiAscunse: true` cât e votul deschis: voturile rămân ascunse
+   * și pentru cine tocmai a votat.
+   */
   laVotat: (r: {
     votulMeu: string | null;
     voturi: Record<string, number>;
+    voturiAscunse?: boolean;
   }) => void;
   laRefuzat: () => void;
 }) {
@@ -410,6 +411,7 @@ export function FereastraVot(props: {
         await cerereCont<{
           votulMeu: string | null;
           voturi: Record<string, number>;
+          voturiAscunse?: boolean;
         }>(sesiune(), `/api/public/songs/${props.piesa.id}/vote`, {
           method: "POST",
         }),

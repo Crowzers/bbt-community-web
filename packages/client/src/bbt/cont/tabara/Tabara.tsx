@@ -79,7 +79,7 @@ import {
 } from "./Playlist";
 import { oSinguraPiesa } from "./redareUnica";
 import { SesiuneExtra } from "./SesiuneExtra";
-import type { StareVot } from "./VotParty";
+import type { FelVot, StareVot } from "./VotParty";
 
 /**
  * Cum apare un coleg de cameră: numele de scenă, iar cine n-are unul, doar prenumele. Aceeași regulă pe site, în aplicație
@@ -126,11 +126,15 @@ interface InfoTabara {
     calendar?: CalendarTabara | null;
     ceIeiCuTine?: string[];
     /**
-     * Votul de Banger, la listening party (3 dec 2026): 10 minute de la „Pornește votul” din admin. Starea vine gata de la
-     * server, ca hub-ul să nu-și scrie propria regulă de timp. `votBangerPanaLa` = închiderea, `null` cât n-a pornit.
+     * Votul de Banger, după party (7 dec 2026): se deschide singur a doua zi la 12:00 și se închide în ziua următoare la
+     * 20:00, ora României. Starea și fereastra vin gata de la server, ca hub-ul să nu-și scrie propria regulă de timp.
+     * `votBangerDeLa` / `votBangerPanaLa` = fereastra, `null` = tabăra n-are vot. `votBangerFel`: `dupaParty`, sau
+     * `laParty` la tabăra care a votat 10 minute la party (6 dec, deja închisă). Lipsă = admin mai vechi.
      */
     votBangerStare?: StareVot;
     votBangerDeschis?: boolean;
+    votBangerFel?: FelVot | null;
+    votBangerDeLa?: string | null;
     votBangerPanaLa?: string | null;
   };
   /** „Pregătirea ta” (`lib/reguli/pregatireTabara.ts` din admin). `null` = fără comandă (echipa). */
@@ -469,6 +473,10 @@ export function Tabara(props: { id: string }) {
                     <Playlist
                       campId={props.id}
                       stareVot={d().camp.votBangerStare}
+                      felVot={d().camp.votBangerFel}
+                      dataEnd={d().camp.dataEnd}
+                      deLaInfo={d().camp.votBangerDeLa}
+                      panaLaInfo={d().camp.votBangerPanaLa}
                       votant={(d().rol ?? "participant") === "participant"}
                       initiale={playlist.data ?? []}
                       coperta={(p) => copertaPiesei(p, d().camp)}
@@ -875,7 +883,7 @@ function FilaMentor(props: { d: InfoTabara }) {
 }
 
 /**
- * Prima filă, cu blocurile variantei A de pe site (25 nov 2026) deasupra programului: votul de la listening party, „Pregătirea ta”
+ * Prima filă, cu blocurile variantei A de pe site (25 nov 2026) deasupra programului: votul de Banger (după party, din 7 dec 2026), „Pregătirea ta”
  * și „Ce să iei cu tine” înainte, „Cum ajungi” până se termină. Colegii stau în cardul „Cazare” și în fila „Camera”.
  */
 function FilaInfo(props: { id: string; d: InfoTabara; laPiese: () => void }) {
@@ -897,6 +905,9 @@ function FilaInfo(props: { id: string; d: InfoTabara; laPiese: () => void }) {
         campId={props.id}
         dataEnd={c().dataEnd}
         stareInfo={c().votBangerStare}
+        felInfo={c().votBangerFel}
+        deLaInfo={c().votBangerDeLa}
+        panaLaInfo={c().votBangerPanaLa}
         votant={(props.d.rol ?? "participant") === "participant"}
         coperta={(songId, coverUrl) =>
           coverUrl ?? c().afisUrl ?? c().imgUrl ?? null
