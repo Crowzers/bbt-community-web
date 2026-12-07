@@ -29,6 +29,8 @@ export type PiesaRedata = {
   durata?: number | null;
   /** Sub titlu, în bară: tabăra sau challenge-ul. */
   sursa?: string | null;
+  /** Autorii, deja scriși („Ana, Dutu”): pe ecranul blocat, ca artist. Lipsă (Piesele mele n-au autorii) = tabăra. */
+  autori?: string | null;
   /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei. Lipsă = 1 (admin vechi). */
   corectieVolum?: number | null;
 };
@@ -93,20 +95,114 @@ function amesteca(piese: PiesaRedata[], prima?: PiesaRedata) {
 
 let audio: HTMLAudioElement | undefined;
 
+/* Telefonul blocat (7 dec 2026), ca pe site din 6 dec (`PlayerProvider.tsx`, userul: „nu pot să ascult piesele cu telefonul
+   blocat”, pe Safari pe iPhone). Hub-ul are și el sunete care nu sunt muzică (vocalele, sunetele de notificare, apelurile), iar
+   Safari ghicește singur felul paginii („auto”): ca sunet de fundal, o taie la blocare. Îi spunem, la fiecare pornire a unei
+   piese, că e muzică. Abia la pornire, nu la încărcarea hub-ului: „playback” oprește muzica altor aplicații, iar cine doar
+   citește mesajele nu trebuie să rămână fără Spotify. `navigator.audioSession` există doar în Safari 16.4+; în rest, nimic. */
+function cereRedareInFundal() {
+  const sesiune = (navigator as Navigator & { audioSession?: { type: string } })
+    .audioSession;
+  if (sesiune && sesiune.type !== "playback") {
+    try {
+      sesiune.type = "playback";
+    } catch {
+      // Safari vechi: rămâne pe „auto”.
+    }
+  }
+}
+
+const areMediaSession = () =>
+  typeof navigator !== "undefined" && "mediaSession" in navigator;
+
+/* Bara de progres de pe ecranul blocat. Sistemul o desenează din durată + poziție + viteză și o avansează singur, deci o
+   trimitem doar când se schimbă ceva (pornire, pauză, sărit, durata aflată), nu la fiecare `timeupdate`.
+   ⚠️ Cu durata necunoscută (`NaN`, `Infinity`) sau poziția peste durată, `setPositionState` aruncă: le sărim. */
+function trimitePozitia(a: HTMLAudioElement) {
+  if (!areMediaSession() || !navigator.mediaSession.setPositionState) return;
+  const d = a.duration;
+  if (!Number.isFinite(d) || d <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: d,
+      position: Math.min(a.currentTime, d),
+      playbackRate: a.playbackRate || 1,
+    });
+  } catch {
+    // Poziție nevalidă pentru o clipă (schimbarea piesei): următorul eveniment o trimite corect.
+  }
+}
+
+/** Titlul, autorii și coperta pe ecranul blocat (și în controalele de media ale sistemului, pe calculator). */
+function trimiteDatelePiesei(p: PiesaRedata | undefined) {
+  if (!areMediaSession()) return;
+  if (!p) {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = "none";
+    return;
+  }
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: p.titlu,
+      artist: p.autori || p.sursa || "Bean Bag Theory",
+      album: p.sursa || "Bean Bag Theory",
+      artwork: p.coperta ? [{ src: p.coperta }] : [],
+    });
+  } catch {
+    // `MediaMetadata` lipsă sau coperta respinsă: piesa cântă oricum, doar fără date pe ecranul blocat.
+  }
+}
+
+/** Butoanele de pe ecranul blocat. Puse o singură dată, la primul `Audio`: trimit la aceleași funcții ca bara de jos. */
+function puneButoaneleSistemului() {
+  if (!areMediaSession()) return;
+  const pune = (actiune: MediaSessionAction, f: MediaSessionActionHandler) => {
+    try {
+      navigator.mediaSession.setActionHandler(actiune, f);
+    } catch {
+      // Browserul nu știe acțiunea (de ex. „seekto” pe unele versiuni): rămâne fără butonul ăla.
+    }
+  };
+  pune("play", () => {
+    const p = curenta();
+    if (p) porneste(p);
+  });
+  pune("pause", () => pauza());
+  pune("nexttrack", () => inainte());
+  pune("previoustrack", () => inapoi());
+  pune("seekbackward", () => sari(Math.max(0, (audio?.currentTime ?? 0) - 10)));
+  pune("seekforward", () => sari((audio?.currentTime ?? 0) + 10));
+  pune("seekto", (d) => {
+    if (typeof d.seekTime === "number") sari(d.seekTime);
+  });
+}
+
 /** Elementul se face la prima piesă pornită: până atunci hub-ul n-are niciun `Audio` de piese. */
 function audioul() {
   if (audio) return audio;
   const a = new Audio();
   // Fără preîncărcare: piesa se trage doar când pornește.
   a.preload = "none";
-  a.onplay = () => setCanta(true);
-  a.onpause = () => setCanta(false);
+  a.onplay = () => {
+    setCanta(true);
+    if (areMediaSession()) navigator.mediaSession.playbackState = "playing";
+    trimitePozitia(a);
+  };
+  a.onpause = () => {
+    setCanta(false);
+    if (areMediaSession() && curenta())
+      navigator.mediaSession.playbackState = "paused";
+    trimitePozitia(a);
+  };
   a.onplaying = () => setSeIncarca(false);
   a.onwaiting = () => setSeIncarca(true);
   a.ontimeupdate = () => setPozitie(a.currentTime);
   a.onloadedmetadata = () => {
     if (Number.isFinite(a.duration)) setLungime(a.duration);
+    trimitePozitia(a);
   };
+  a.ondurationchange = () => trimitePozitia(a);
+  a.onseeked = () => trimitePozitia(a);
   a.onerror = () => {
     if (!curenta()) return;
     setSeIncarca(false);
@@ -125,6 +221,7 @@ function audioul() {
     setPozitie(0);
   };
   oSinguraPiesa(a);
+  puneButoaneleSistemului();
   return (audio = a);
 }
 
@@ -151,6 +248,8 @@ export function porneste(p: PiesaRedata, lista?: PiesaRedata[]) {
   }
   // Și când e aceeași piesă: obiectul nou poate aduce alt titlu sau altă copertă (piesa modificată între timp).
   setCurenta(p);
+  trimiteDatelePiesei(p);
+  cereRedareInFundal();
   setSeIncarca(true);
   a.play().catch(() => setSeIncarca(false));
 }
@@ -246,6 +345,7 @@ export function inchideMuzica() {
     audio.load();
   }
   setCurenta(undefined);
+  trimiteDatelePiesei(undefined);
   setCanta(false);
   setSeIncarca(false);
   setPozitie(0);

@@ -123,6 +123,8 @@ export const piesaRedata = (
   coperta,
   durata: p.duration,
   sursa: numeTabara,
+  // Pe ecranul blocat (7 dec 2026): aceiași oameni ca pe cardul piesei, cu numele de pe card.
+  autori: (p.contributori ?? p.echipa ?? []).map(numeAutor).join(", ") || null,
   corectieVolum: p.corectieVolum,
 });
 
