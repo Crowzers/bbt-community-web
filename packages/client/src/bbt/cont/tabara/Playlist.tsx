@@ -1,17 +1,9 @@
-import {
-  For,
-  Show,
-  createEffect,
-  createMemo,
-  createSignal,
-  on,
-  onCleanup,
-} from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
+import { type PiesaRedata, apasa, muzica, sari } from "../../muzica/player";
 import { cerereCont } from "../../tokenBbt";
-import { volumAuzit } from "../../volumEgalat";
 import { useSesiune } from "../date";
 import { C, Card, StareGoala } from "../ui";
 
@@ -19,7 +11,6 @@ import type { CheieInel } from "../../nivele";
 import { PastilaRol } from "../CardOm";
 import { ButonDescarcaPiesa } from "../ButonDescarcaPiesa";
 import { tierPentruNumar } from "./continut";
-import { oSinguraPiesa } from "./redareUnica";
 import {
   type FelVot,
   type StareVot,
@@ -120,6 +111,27 @@ export const numeAutor = (p: {
   numeAfisat?: string | null;
 }) => p.numeAfisat?.trim() || prenume(p.numeComplet);
 
+/** Piesa taberei, cum o vrea playerul comun (`muzica/player.ts`). `coperta` = artwork-ul sau, la piesele vechi, afișul. */
+export const piesaRedata = (
+  p: Piesa,
+  coperta: string | null,
+  numeTabara: string,
+): PiesaRedata => ({
+  id: p.id,
+  titlu: p.title,
+  url: p.url,
+  coperta,
+  durata: p.duration,
+  sursa: numeTabara,
+  corectieVolum: p.corectieVolum,
+});
+
+/** „3:07". */
+function durataText(secunde: number) {
+  const s = Math.max(0, Math.round(secunde));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 export function Playlist(props: {
   campId: string;
   /** Starea votului din `info`, până răspunde `vot-party`. Lipsă = admin mai vechi. */
@@ -134,6 +146,8 @@ export function Playlist(props: {
   initiale: Piesa[];
   /** Coperta de arătat: artwork-ul piesei sau, la piesele vechi, imaginea taberei. */
   coperta: (p: Piesa) => string | null;
+  /** Sub titlu, în bara de redare. */
+  numeTabara: string;
   /** Duce la fila Sesiuni, de unde se încarcă piesele. */
   laSesiuni: () => void;
 }) {
@@ -189,6 +203,19 @@ export function Playlist(props: {
 
   const schimba = (id: string, f: (p: Piesa) => Piesa) =>
     setPiese((l) => l.map((p) => (p.id === id ? f(p) : p)));
+
+  // Playerul comun al hub-ului (7 dec 2026): piesa pornită aici cântă mai departe după ieșirea din tabără, cu bara mică de
+  // jos. Coada = lista de pe ecran, în ordinea ei, ca în aplicație.
+  const deCantat = () =>
+    piese().map((p) => piesaRedata(p, props.coperta(p), props.numeTabara));
+  const comuta = (p: Piesa) => {
+    const lista = deCantat();
+    apasa(
+      lista.find((x) => x.id === p.id) ??
+        piesaRedata(p, props.coperta(p), props.numeTabara),
+      lista,
+    );
+  };
 
   return (
     <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
@@ -323,6 +350,7 @@ export function Playlist(props: {
             <CardPiesa
               piesa={p}
               coperta={props.coperta(p)}
+              laPlay={() => comuta(p)}
               votulMeu={votulMeu() === p.id}
               poateVota={
                 stareVot() === "deschis" &&
@@ -378,6 +406,7 @@ export function Playlist(props: {
 function CardPiesa(props: {
   piesa: Piesa;
   coperta: string | null;
+  laPlay: () => void;
   /** Piesa pe care a votat omul. */
   votulMeu: boolean;
   /** Votul e deschis, omul încă n-a votat și piesa e în concurs: butonul deschide confirmarea. */
@@ -389,19 +418,9 @@ function CardPiesa(props: {
   const sesiune = useSesiune();
   const p = () => props.piesa;
   const membri = () => p().contributori ?? p().echipa ?? [];
-  let audio: HTMLAudioElement | undefined;
-
-  // Volumul egalat (`volumEgalat.ts`): la `<audio>` ajunge factorul piesei. Doar la montare și când se schimbă fișierul
-  // (MP3 înlocuit = altă măsurătoare), nu la fiecare redare: altfel ar călca volumul ales de om din controalele native.
-  // ⚠️ Bara de volum a controalelor native e chiar `audio.volume`, deci ea ARATĂ corecția și, mutată de om, o înlocuiește.
-  // N-o putem ascunde fără un player al nostru în locul controalelor browserului.
-  // ⚠️ Cheie text, nu obiectul piesei: like-ul și votul înlocuiesc obiectul, iar asta n-are voie să reseteze volumul.
-  const cheieVolum = createMemo(() => `${p().url}|${p().corectieVolum ?? 1}`);
-  createEffect(
-    on(cheieVolum, () => {
-      if (audio) audio.volume = volumAuzit(1, p().corectieVolum);
-    }),
-  );
+  // Piesa e cea din playerul comun (cântă sau stă pe pauză): cardul își arată progresul.
+  const activa = () => muzica.curenta()?.id === p().id;
+  const canta = () => activa() && muzica.canta();
 
   async function like() {
     const inainte = { amDatLike: p().amDatLike, nrLikes: p().nrLikes };
@@ -444,6 +463,29 @@ function CardPiesa(props: {
       }}
     >
       <div style={{ display: "flex", "align-items": "center", gap: "12px" }}>
+        {/* Play-ul în fața copertei, ca în aplicație (7 dec 2026). Până atunci, controalele native ale browserului sub card. */}
+        <button
+          type="button"
+          class="bbt-moale"
+          onClick={() => props.laPlay()}
+          aria-label={canta() ? `Pauză, ${p().title}` : `Ascultă ${p().title}`}
+          style={{
+            width: "40px",
+            height: "40px",
+            "flex-shrink": 0,
+            display: "flex",
+            "align-items": "center",
+            "justify-content": "center",
+            border: 0,
+            "border-radius": "50%",
+            background: C.negru,
+            color: C.peNegru,
+            cursor: "pointer",
+            opacity: activa() && muzica.seIncarca() ? 0.6 : 1,
+          }}
+        >
+          <Symbol size={18}>{canta() ? "pause" : "play_arrow"}</Symbol>
+        </button>
         <Show
           when={props.coperta}
           fallback={
@@ -569,18 +611,38 @@ function CardPiesa(props: {
           </For>
         </div>
       </Show>
-      {/* `preload="none"`: o listă de zece piese ar fi tras zece MP3-uri la deschiderea filei. */}
-      {/* Înscris în `redareUnica.ts`: pornit aici, tac piesa de pe cardul sesiunii și ascultarea din formular. */}
-      <audio
-        ref={(el) => {
-          audio = el;
-          onCleanup(oSinguraPiesa(el));
-        }}
-        controls
-        preload="none"
-        src={p().url}
-        style={{ width: "100%", height: "36px", "color-scheme": "light" }}
-      />
+      {/* Progresul, doar pe piesa din player. Volumul e cel din bara mare și din „Piesele mele”, egalat pe piesă. */}
+      <Show when={activa()}>
+        <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
+          <input
+            type="range"
+            aria-label="Sari în piesă"
+            min="0"
+            max={muzica.lungime() || 1}
+            step="1"
+            value={muzica.pozitie()}
+            onInput={(e) => sari(Number(e.currentTarget.value))}
+            style={{
+              flex: 1,
+              "min-width": 0,
+              margin: 0,
+              "accent-color": C.negru,
+              cursor: "pointer",
+            }}
+          />
+          <span
+            style={{
+              "flex-shrink": 0,
+              color: C.stins,
+              "font-size": "14px",
+              "font-variant-numeric": "tabular-nums",
+            }}
+          >
+            {durataText(muzica.pozitie())}
+            {muzica.lungime() > 0 ? ` / ${durataText(muzica.lungime())}` : ""}
+          </span>
+        </div>
+      </Show>
       <div
         style={{
           display: "flex",

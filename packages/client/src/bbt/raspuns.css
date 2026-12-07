@@ -432,3 +432,8 @@ a:focus-visible,
     width: auto !important;
   }
 }
+
+/* Bara piesei care cântă (`muzica/BaraMuzica.tsx`): cât e tastatura sus pe telefon, ar sta între câmpul de scris și tastatură. */
+.bbt-tastatura .bbt-bara-muzica {
+  display: none !important;
+}

@@ -6,6 +6,7 @@ import { useDevice } from "@revolt/common";
 import { IconButton, MessageBox } from "@revolt/ui";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
+import { opresteMuzica } from "../muzica/player";
 import { IconMicrofon } from "../telefon";
 
 import { codecM4a, refaM4a, VocalM4a } from "./m4a";
@@ -182,6 +183,8 @@ export function BaraVocal(props: {
       if (marime >= MARIME_MAXIMA) opreste(false);
     };
     recorder.onstop = () => void laOprire();
+    // Piesa din playerul comun tace cât înregistrezi (7 dec 2026), ca în aplicație: altfel ar intra în vocal.
+    opresteMuzica();
     recorder.start(1000);
 
     // Nivelul microfonului: bețe care curg spre stânga, ca omul să vadă că-l aude.

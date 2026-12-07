@@ -34,6 +34,7 @@ import { BaraSus } from "./bbt/BaraSus";
 import { firDeschis } from "./bbt/fir";
 import { FundalRama } from "./bbt/FundalRama";
 import { membriDeschisi } from "./bbt/MembriComunitate";
+import { BaraMuzica } from "./bbt/muzica/BaraMuzica";
 import { RegulileComunitatii } from "./bbt/RegulileComunitatii";
 import { RAZA_FOAIE, Sidebar, useListaLaVedere } from "./interface/Sidebar";
 
@@ -181,6 +182,8 @@ const Interface = (props: { children: JSX.Element }) => {
                 {props.children}
               </Content>
             </Layout>
+            {/* BBT: piesa care cântă, pe orice pagină (7 dec 2026): playerul e al aplicației, nu al paginii. src/bbt/muzica/ */}
+            <BaraMuzica />
           </Match>
         </Switch>
 

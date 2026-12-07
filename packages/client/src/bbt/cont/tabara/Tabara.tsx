@@ -7,7 +7,6 @@ import {
   createEffect,
   createSignal,
   on,
-  onCleanup,
   untrack,
 } from "solid-js";
 
@@ -18,8 +17,8 @@ import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { BBT_SITE_URL } from "../../config";
 import { InelNivel } from "../../InelNivel";
+import { apasa, muzica } from "../../muzica/player";
 import { cerereCont } from "../../tokenBbt";
-import { volumAuzit } from "../../volumEgalat";
 import {
   inDesfasurare,
   lei,
@@ -76,8 +75,8 @@ import {
   type SesiunePentruUrcare,
   Playlist,
   numeAutor,
+  piesaRedata,
 } from "./Playlist";
-import { oSinguraPiesa } from "./redareUnica";
 import { SesiuneExtra } from "./SesiuneExtra";
 import type { FelVot, StareVot } from "./VotParty";
 
@@ -464,6 +463,7 @@ export function Tabara(props: { id: string }) {
                     participanti={d().participanti}
                     echipaBBT={d().echipaBBT ?? []}
                     coperta={(p) => copertaPiesei(p, d().camp)}
+                    numeTabara={d().camp.nume}
                     laIncarcat={() => void playlist.refetch()}
                     laSesiuneNoua={() => void sesiuni.refetch()}
                   />
@@ -480,6 +480,7 @@ export function Tabara(props: { id: string }) {
                       votant={(d().rol ?? "participant") === "participant"}
                       initiale={playlist.data ?? []}
                       coperta={(p) => copertaPiesei(p, d().camp)}
+                      numeTabara={d().camp.nume}
                       laSesiuni={() => setFila("sesiuni")}
                     />
                   </Show>
@@ -1269,6 +1270,8 @@ function FilaSesiuni(props: {
   participanti: Coleg[];
   echipaBBT: Coleg[];
   coperta: (p: Piesa) => string | null;
+  /** Sub titlu, în bara de redare. */
+  numeTabara: string;
   laIncarcat: () => void;
   /** O sesiune extra tocmai creată: lista sesiunilor se recitește, ca ea să apară pe loc. */
   laSesiuneNoua: () => void;
@@ -1276,31 +1279,23 @@ function FilaSesiuni(props: {
   // Un singur formular deschis odată, pe cardul sesiunii lui (D2): piesa se încarcă din sesiunea în care s-a lucrat.
   const [formular, setFormular] = createSignal<string | null>(null);
 
-  // Piesele de pe cardurile sesiunilor cântă printr-un singur element audio, înscris în `redareUnica.ts`: pornit aici, tac
-  // piesele din fila Piese și ascultarea din formular.
-  const audio = new Audio();
-  audio.preload = "none";
-  const [cantaId, setCantaId] = createSignal<string | null>(null);
-  audio.onplay = () => setCantaId(audio.dataset.piesa ?? null);
-  audio.onpause = () => setCantaId(null);
-  audio.onended = () => setCantaId(null);
-  const scoate = oSinguraPiesa(audio);
-  onCleanup(() => {
-    scoate();
-    audio.pause();
-    audio.removeAttribute("src");
-    audio.load();
-  });
+  // Piesele de pe cardurile sesiunilor cântă prin playerul comun al hub-ului (`muzica/player.ts`, 7 dec 2026): pornite aici,
+  // cântă mai departe și după ieșirea din tabără, cu bara mică de jos. Coada = piesele sesiunilor, în ordinea cardurilor, ca
+  // în aplicație: fără ea, la final ar fi sărit la prima piesă din fila Piese. Până pe 7 dec cardurile aveau `Audio`-ul lor,
+  // oprit la ieșirea din pagină.
+  const deCantat = () =>
+    inOrdine()
+      .flatMap((s) => props.piese.filter((p) => p.sessionId === s.id))
+      .map((p) => piesaRedata(p, props.coperta(p), props.numeTabara));
+  const cantaId = () =>
+    muzica.canta() ? (muzica.curenta()?.id ?? null) : null;
   const comuta = (p: Piesa) => {
-    if (cantaId() === p.id) return audio.pause();
-    if (audio.dataset.piesa !== p.id) {
-      audio.src = p.url;
-      audio.dataset.piesa = p.id;
-      // Volumul egalat (`volumEgalat.ts`): cardul n-are bară de volum, deci la `<audio>` ajunge doar factorul piesei, ca
-      // o piesă masterizată prea tare să nu sară peste celelalte.
-      audio.volume = volumAuzit(1, p.corectieVolum);
-    }
-    void audio.play().catch(() => setCantaId(null));
+    const lista = deCantat();
+    apasa(
+      lista.find((x) => x.id === p.id) ??
+        piesaRedata(p, props.coperta(p), props.numeTabara),
+      lista,
+    );
   };
 
   // După oră, ca pe site: sesiunea extra (numărul 0, ora = momentul creării) stă unde s-a lucrat, nu prima în listă,

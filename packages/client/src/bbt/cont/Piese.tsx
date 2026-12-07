@@ -1,14 +1,27 @@
-import { For, JSX, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { useQuery } from "@tanstack/solid-query";
 
 import { useDevice } from "@revolt/common";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
+import {
+  type PiesaRedata,
+  apasa as apasaPiesa,
+  ascultaTot,
+  comuta,
+  comutaAmestecarea,
+  comutaRepetarea,
+  comutaSunetul,
+  inainte,
+  inapoi,
+  muzica,
+  sari,
+  schimbaVolumul,
+} from "../muzica/player";
 import { PlicVinyl } from "../PlicVinyl";
 import { UN_RAND } from "../telefon";
 import { cerereCont } from "../tokenBbt";
-import { volumAuzit } from "../volumEgalat";
 
 import { useSesiune } from "./date";
 import { ButonDescarcaPiesa } from "./ButonDescarcaPiesa";
@@ -28,35 +41,22 @@ type PiesaMea = {
   corectieVolum?: number | null;
 };
 
-/** Volumul rămâne de la o deschidere la alta. ⚠️ `localStorage` poate lipsi sau arunca: e doar o comoditate. */
-const CHEIE_VOLUM = "bbt-volum-piese";
-function volumSalvat() {
-  try {
-    const v = Number(localStorage.getItem(CHEIE_VOLUM));
-    return localStorage.getItem(CHEIE_VOLUM) !== null && v >= 0 && v <= 1 ? v : 1;
-  } catch {
-    return 1;
-  }
-}
-
-/** Sub atâtea secunde, „înapoi" duce la piesa de dinainte; peste, la începutul piesei. Ca la Spotify. */
-const PRAG_INAPOI = 3;
-
-/** Ordine nouă, cu piesa curentă prima: amestecarea nu întrerupe ce asculți. */
-function amesteca(piese: PiesaMea[], prima?: PiesaMea) {
-  const rest = piese.filter((p) => p.id !== prima?.id);
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
-  return prima ? [prima, ...rest] : rest;
-}
-
 /** „3:07". */
 function durata(secunde: number) {
   const s = Math.max(0, Math.round(secunde));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+/** Piesa, cum o vrea playerul comun (`muzica/player.ts`). */
+const redata = (p: PiesaMea): PiesaRedata => ({
+  id: p.id,
+  titlu: p.title,
+  url: p.url,
+  coperta: p.coverUrl,
+  durata: p.duration,
+  sursa: p.camp?.nume ?? p.challenge?.titlu ?? null,
+  corectieVolum: p.corectieVolum,
+});
 
 /**
  * Toate piesele omului: urcate de el sau cu el creditat, inclusiv cele ascunse de pe profilul public. Aceeași rută ca selectorul
@@ -86,122 +86,28 @@ export function usePiese() {
  * Playerul are comenzile de la Spotify (cererea userului, 1 nov 2026): amestecare, înapoi, înainte, repetare și volum. Volumul e
  * doar pe desktop și tabletă: pe telefon îl dau butoanele aparatului, iar iOS ignoră oricum `volume`.
  *
- * ⚠️ Un singur `Audio`, al paginii: la ieșirea din pagină muzica se oprește, altfel ar cânta fără niciun buton de oprit. În
- * aplicație continuă, fiindcă acolo o oprești de pe ecranul blocat.
+ * Playerul e cel comun al hub-ului (`muzica/player.ts`, 7 dec 2026): muzica pornită aici cântă mai departe după ieșirea din
+ * pagină și după Back, cu bara mică de jos (`muzica/BaraMuzica.tsx`) ca buton de oprit. Până pe 7 dec `Audio`-ul era al paginii
+ * și se oprea la ieșire. Aici bara mică nu se arată: playerul mare de jos e același player, cu toate comenzile.
  */
 export function Piese() {
   const piese = usePiese();
   const { layout } = useDevice();
-
-  const audio = new Audio();
-  audio.preload = "none";
-  const [curenta, setCurenta] = createSignal<PiesaMea>();
-  const [canta, setCanta] = createSignal(false);
-  const [seIncarca, setSeIncarca] = createSignal(false);
-  const [pozitie, setPozitie] = createSignal(0);
-  const [lungime, setLungime] = createSignal(0);
-  const [aPicat, setAPicat] = createSignal(false);
   const [eroareDescarcare, setEroareDescarcare] = createSignal<string | null>(null);
-  // ⚠️ `volum` e volumul OMULUI, cel de pe bară și din `localStorage`; la `<audio>` ajunge înmulțit cu factorul piesei
-  // curente (`volumAuzit`), ca piesele masterizate prea tare să nu sară peste celelalte. Bara nu arată niciodată corecția.
-  const [volum, setVolum] = createSignal(volumSalvat());
-  const [mut, setMut] = createSignal(false);
-  const [amestecate, setAmestecate] = createSignal<PiesaMea[]>();
-  const [repeta, setRepeta] = createSignal<"nu" | "tot" | "una">("nu");
 
-  // Cu amestecarea pornită, doar ordinea de ascultare se schimbă; lista de pe ecran rămâne așa cum e.
-  const ordine = createMemo(() => amestecate() ?? piese.data ?? []);
-  const loc = () => ordine().findIndex((p) => p.id === curenta()?.id);
-
-  const porneste = (p: PiesaMea) => {
-    setAPicat(false);
-    if (curenta()?.id !== p.id) {
-      audio.src = p.url;
-      // Piesă nouă, factor nou: volumul omului rămâne, se schimbă doar cât de tare iese piesa asta.
-      audio.volume = volumAuzit(volum(), p.corectieVolum);
-      setCurenta(p);
-      setPozitie(0);
-      setLungime(p.duration ?? 0);
-    }
-    setSeIncarca(true);
-    audio.play().catch(() => setSeIncarca(false));
-  };
+  // Lista de pe ecran, pentru playerul comun: din ea vine „următoarea” piesă.
+  const deCantat = createMemo(() => (piese.data ?? []).map(redata));
   const apasa = (p: PiesaMea) =>
-    curenta()?.id === p.id && canta() ? audio.pause() : porneste(p);
-
-  audio.onplay = () => setCanta(true);
-  audio.onpause = () => setCanta(false);
-  audio.onplaying = () => setSeIncarca(false);
-  audio.onwaiting = () => setSeIncarca(true);
-  audio.ontimeupdate = () => setPozitie(audio.currentTime);
-  audio.onloadedmetadata = () => {
-    if (Number.isFinite(audio.duration)) setLungime(audio.duration);
-  };
-  audio.onerror = () => {
-    if (!curenta()) return;
-    setSeIncarca(false);
-    setAPicat(true);
-  };
-  audio.onended = () => {
-    if (repeta() === "una") {
-      audio.currentTime = 0;
-      void audio.play();
-      return;
-    }
-    const urmatoarea = ordine()[loc() + 1];
-    if (urmatoarea) return porneste(urmatoarea);
-    if (repeta() === "tot" && ordine()[0]) return porneste(ordine()[0]);
-    audio.currentTime = 0;
-    setPozitie(0);
-  };
-
-  const inainte = () => {
-    const urmatoarea = ordine()[loc() + 1] ?? ordine()[0];
-    if (urmatoarea) porneste(urmatoarea);
-  };
-  const inapoi = () => {
-    const precedenta = ordine()[loc() - 1];
-    if (audio.currentTime > PRAG_INAPOI || !precedenta) {
-      audio.currentTime = 0;
-      setPozitie(0);
-    } else porneste(precedenta);
-  };
-  const comutaAmestecarea = () =>
-    setAmestecate(amestecate() ? undefined : amesteca(piese.data ?? [], curenta()));
-  const comutaRepetarea = () =>
-    setRepeta((r) => ({ nu: "tot", tot: "una", una: "nu" } as const)[r]);
-  const schimbaVolumul = (v: number) => {
-    audio.volume = volumAuzit(v, curenta()?.corectieVolum);
-    audio.muted = false;
-    setVolum(v);
-    setMut(false);
-    try {
-      localStorage.setItem(CHEIE_VOLUM, String(v));
-    } catch {
-      // Doar o comoditate: volumul merge și fără să fie ținut minte.
-    }
-  };
-  const comutaSunetul = () => {
-    audio.muted = !mut();
-    setMut(!mut());
-  };
-  const reincepe = () => {
-    if (amestecate()) setAmestecate(amesteca(piese.data ?? []));
-    if (ordine()[0]) porneste(ordine()[0]);
-  };
-
-  onCleanup(() => {
-    audio.pause();
-    audio.removeAttribute("src");
-    audio.load();
-  });
+    apasaPiesa(deCantat().find((x) => x.id === p.id) ?? redata(p), deCantat());
+  const curenta = muzica.curenta;
+  const canta = muzica.canta;
 
   return (
     <>
       <TitluPagina
         dreapta={
           <Show when={piese.data?.length}>
-            <Buton mic onClick={reincepe}>
+            <Buton mic onClick={() => ascultaTot(deCantat())}>
               <Symbol size={16}>play_arrow</Symbol> Ascultă tot
             </Buton>
           </Show>
@@ -212,7 +118,7 @@ export function Piese() {
       <Show when={piese.isError}>
         <Mesaj fel="eroare">Piesele nu se încarcă acum.</Mesaj>
       </Show>
-      <Show when={aPicat()}>
+      <Show when={muzica.aPicat()}>
         <Mesaj fel="eroare">Piesa nu pornește acum. Încearcă alta.</Mesaj>
       </Show>
       <Show when={eroareDescarcare()}>
@@ -286,13 +192,13 @@ export function Piese() {
                 "min-width": 0,
               }}
             >
-              <PlicVinyl id={p().id} coperta={p().coverUrl} marime={56} />
+              <PlicVinyl id={p().id} coperta={p().coperta} marime={56} />
               <div style={{ "min-width": 0 }}>
                 <div style={{ ...UN_RAND, "font-size": "15px", "font-weight": 700 }}>
-                  {p().title}
+                  {p().titlu}
                 </div>
                 <div style={{ ...UN_RAND, color: C.stins, "font-size": "13px" }}>
-                  {p().camp?.nume ?? p().challenge?.titlu ?? "BBT"}
+                  {p().sursa ?? "BBT"}
                 </div>
               </div>
             </div>
@@ -308,7 +214,7 @@ export function Piese() {
               >
                 <Comanda
                   eticheta="Amestecă"
-                  activa={!!amestecate()}
+                  activa={muzica.amestecat()}
                   laApasare={comutaAmestecarea}
                 >
                   shuffle
@@ -320,7 +226,7 @@ export function Piese() {
                   type="button"
                   class="bbt-moale"
                   aria-label={canta() ? "Pauză" : "Ascultă"}
-                  onClick={() => apasa(p())}
+                  onClick={comuta}
                   style={{
                     width: "44px",
                     height: "44px",
@@ -333,7 +239,7 @@ export function Piese() {
                     background: C.negru,
                     color: C.peNegru,
                     cursor: "pointer",
-                    opacity: seIncarca() ? 0.6 : 1,
+                    opacity: muzica.seIncarca() ? 0.6 : 1,
                   }}
                 >
                   <Symbol size={18}>{canta() ? "pause" : "play_arrow"}</Symbol>
@@ -343,16 +249,16 @@ export function Piese() {
                 </Comanda>
                 <Comanda
                   eticheta={
-                    repeta() === "una"
+                    muzica.repeta() === "una"
                       ? "Repetă piesa"
-                      : repeta() === "tot"
+                      : muzica.repeta() === "tot"
                         ? "Repetă lista"
                         : "Repetă"
                   }
-                  activa={repeta() !== "nu"}
+                  activa={muzica.repeta() !== "nu"}
                   laApasare={comutaRepetarea}
                 >
-                  {repeta() === "una" ? "repeat_one" : "repeat"}
+                  {muzica.repeta() === "una" ? "repeat_one" : "repeat"}
                 </Comanda>
               </div>
               <div
@@ -363,21 +269,20 @@ export function Piese() {
                   "margin-top": "2px",
                 }}
               >
-                <Timp>{durata(pozitie())}</Timp>
+                <Timp>{durata(muzica.pozitie())}</Timp>
                 <input
                   type="range"
                   aria-label="Sari în piesă"
                   min="0"
-                  max={lungime() || 1}
+                  max={muzica.lungime() || 1}
                   step="1"
-                  value={pozitie()}
-                  onInput={(e) => {
-                    audio.currentTime = Number(e.currentTarget.value);
-                    setPozitie(audio.currentTime);
-                  }}
+                  value={muzica.pozitie()}
+                  onInput={(e) => sari(Number(e.currentTarget.value))}
                   style={GLISOR}
                 />
-                <Timp>{lungime() > 0 ? durata(lungime()) : "-:--"}</Timp>
+                <Timp>
+                  {muzica.lungime() > 0 ? durata(muzica.lungime()) : "-:--"}
+                </Timp>
               </div>
             </div>
 
@@ -392,10 +297,14 @@ export function Piese() {
                 }}
               >
                 <Comanda
-                  eticheta={mut() ? "Pornește sunetul" : "Oprește sunetul"}
+                  eticheta={
+                    muzica.mut() ? "Pornește sunetul" : "Oprește sunetul"
+                  }
                   laApasare={comutaSunetul}
                 >
-                  {mut() || volum() === 0 ? "volume_off" : "volume_up"}
+                  {muzica.mut() || muzica.volum() === 0
+                    ? "volume_off"
+                    : "volume_up"}
                 </Comanda>
                 <input
                   type="range"
@@ -403,7 +312,7 @@ export function Piese() {
                   min="0"
                   max="1"
                   step="0.01"
-                  value={mut() ? 0 : volum()}
+                  value={muzica.mut() ? 0 : muzica.volum()}
                   onInput={(e) => schimbaVolumul(Number(e.currentTarget.value))}
                   style={{ ...GLISOR, flex: "0 1 120px" }}
                 />

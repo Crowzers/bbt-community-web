@@ -6,6 +6,8 @@ import { styled } from "styled-system/jsx";
 import { useClient } from "@revolt/client";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
+import { oSinguraPiesa } from "../cont/tabara/redareUnica";
+
 import { urmatorulVocal } from "./coada";
 import { formateazaDurata } from "./nume";
 import { BETE, undaVocal } from "./unda";
@@ -42,6 +44,7 @@ export function BulaVocal(props: {
   const [unda, setUnda] = createSignal<number[] | null>(null);
 
   let audio: HTMLAudioElement | undefined;
+  let scoateDinRegula: (() => void) | undefined;
   let bula: HTMLDivElement | undefined;
 
   const durata = () => props.durataMs / 1000;
@@ -57,6 +60,9 @@ export function BulaVocal(props: {
     audio = new Audio();
     audio.preload = "none";
     audio.src = props.file.originalUrl;
+    // Un singur sunet odată (`redareUnica.ts`, 7 dec 2026): vocalul pornit pune pe pauză piesa din playerul comun, care
+    // acum cântă și pe paginile cu canale, iar piesa pornită oprește vocalul.
+    scoateDinRegula = oSinguraPiesa(audio);
     audio.addEventListener("play", () => {
       if (opresteCelCareCanta && opresteCelCareCanta !== opreste) {
         opresteCelCareCanta();
@@ -127,6 +133,7 @@ export function BulaVocal(props: {
   });
 
   onCleanup(() => {
+    scoateDinRegula?.();
     if (opresteCelCareCanta === opreste) opresteCelCareCanta = undefined;
     audio?.pause();
     audio?.removeAttribute("src");

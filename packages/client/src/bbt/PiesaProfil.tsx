@@ -3,6 +3,7 @@ import { Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { C } from "./cont/ui";
+import { oSinguraPiesa } from "./cont/tabara/redareUnica";
 import { formateazaDurata } from "./vocal/nume";
 import { volumAuzit } from "./volumEgalat";
 
@@ -21,8 +22,9 @@ export type UltimaPiesa = {
  * Ultima piesă a omului din mini-profil, ca `mobil/src/fir/PiesaProfil.tsx`: playerul dedesubt și „+n" spre profilul
  * complet, unde stă restul.
  *
- * ⚠️ Muzica se oprește când se închide cardul: playerul e doar aici, deci altfel ar cânta mai departe fără niciun buton de
- * pauză pe ecran.
+ * ⚠️ Muzica se oprește când se închide cardul, ca în aplicație: piesa de aici e doar o ascultare scurtă, nu trece prin
+ * playerul comun (`muzica/player.ts`) și nici prin bara lui. Înscrisă în `redareUnica.ts` (7 dec 2026): pornită, pune pe pauză
+ * piesa din playerul comun, care acum cântă pe orice pagină.
  */
 export function PiesaProfil(props: {
   piesa: UltimaPiesa;
@@ -72,7 +74,10 @@ export function PiesaProfil(props: {
     >
       {/* `preload="none"`: cardul se deschide la fiecare click pe un om, iar piesa nu trebuie trasă dacă nu pornește. */}
       <audio
-        ref={audio}
+        ref={(el) => {
+          audio = el;
+          onCleanup(oSinguraPiesa(el));
+        }}
         src={props.piesa.url}
         preload="none"
         onPlay={() => setCanta(true)}
