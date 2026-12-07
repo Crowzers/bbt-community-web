@@ -1750,6 +1750,13 @@ function CardSesiune(props: {
           <InlocuiesteFisierul
             piesa={piesa()}
             sesiuneId={s().id}
+            colegiSesiune={s().participants.map(
+              ({ participant }) => participant,
+            )}
+            producatori={producatori()}
+            oameniTabara={props.participanti}
+            echipaBBT={props.echipaBBT}
+            euId={props.euId}
             laInlocuit={() => {
               setDeInlocuit(null);
               props.laIncarcat();

@@ -190,6 +190,365 @@ export const CAMP: JSX.CSSProperties = {
   "font-size": "16px",
 };
 
+/**
+ * Alegerea autorilor unei piese de sesiune: producătorii executivi ca bife (când sunt mai mulți), restul ca pastile cu ×,
+ * plus căutarea după numele de scenă. Scoasă din formularul de încărcare pe 6 dec 2026, când „Modifică piesa” a primit și
+ * autorii (userul: „asemenea și autorii, să-i modifice, să mai adauge”): aceeași alegere la încărcare și la modificare, ca pe
+ * site (`my-camp/[id]/AutoriPiesa.tsx`) și în aplicație (`AlegeAutori`).
+ *
+ * - `fix`: omul care nu se poate scoate. La încărcare cel care încarcă („Tu”), la modificare cel care a urcat piesa: serverul
+ *   îl ține autor oricum (`contributoriPermisi`), deci un × la el ar fi mințit.
+ * - `cunoscuti`: autorii de acum ai piesei, ca să aibă nume și când nu mai sunt în listele taberei (un artist invitat pus de
+ *   admin, un om care între timp nu mai apare printre înscriși).
+ * - Regulile (cine poate fi autor, cine trece doar cu numele) sunt pe server; aici doar îi arătăm cu eticheta lor.
+ */
+function AlegeAutori(props: {
+  colegiSesiune: OmTabara[];
+  producatori: OmTabara[];
+  oameniTabara: OmTabara[];
+  echipaBBT?: OmTabara[];
+  cunoscuti?: OmTabara[];
+  euId: string;
+  fix: string;
+  alesi: string[];
+  laAlesi: (f: (a: string[]) => string[]) => void;
+  text?: string;
+}) {
+  const toti = createMemo(() => {
+    const m = new Map<string, OmTabara>();
+    for (const o of [
+      ...props.oameniTabara,
+      ...props.colegiSesiune,
+      ...props.producatori,
+      ...(props.echipaBBT ?? []),
+      ...(props.cunoscuti ?? []),
+    ])
+      if (!m.has(o.id)) m.set(o.id, o);
+    return m;
+  });
+  // Doar cei care altfel n-ar putea fi autori: cine e și coleg plătit sau din sesiune rămâne autor întreg, fără eticheta asta.
+  const doarNume = createMemo(() => {
+    const autoriIntregi = new Set(
+      [...props.oameniTabara, ...props.colegiSesiune, ...props.producatori].map(
+        (o) => o.id,
+      ),
+    );
+    return new Set(
+      (props.echipaBBT ?? [])
+        .filter((o) => !autoriIntregi.has(o.id))
+        .map((o) => o.id),
+    );
+  });
+  const dinSesiune = createMemo(
+    () =>
+      new Set([
+        ...props.colegiSesiune.map((c) => c.id),
+        ...props.producatori.map((p) => p.id),
+      ]),
+  );
+  // Mai mulți executivi (4 dec 2026, userul: „se selectează la upload per piesă care din produceri au participat”): stau
+  // deoparte, ca bife NEBIFATE, și omul alege care au lucrat la piesa asta. Cu unul singur rămâne ca înainte, trecut
+  // automat (D4). Cel fix nu apare printre bife: e oricum autor. Ca pe site și în aplicație.
+  const deBifat = createMemo(() =>
+    props.producatori.length > 1
+      ? props.producatori.filter((p) => p.id !== props.fix)
+      : [],
+  );
+  const bifabili = createMemo(() => new Set(deBifat().map((p) => p.id)));
+  const [cautare, setCautare] = createSignal("");
+  const [lista, setLista] = createSignal(false);
+  const gasiti = createMemo(() => {
+    const q = faraDiacritice(cautare().trim());
+    if (!q) return [];
+    return [...toti().values()]
+      .filter((o) => o.id !== props.fix)
+      .filter(
+        (o) =>
+          faraDiacritice(numeScena(o)).includes(q) ||
+          faraDiacritice(o.numeComplet).includes(q),
+      )
+      .slice(0, 8);
+  });
+
+  function comutaAutor(id: string) {
+    if (id === props.fix) return;
+    props.laAlesi((a) =>
+      a.includes(id) ? a.filter((x) => x !== id) : [...a, id],
+    );
+  }
+
+  return (
+    <>
+      {/* ── Producătorii executivi, când sunt mai mulți: se bifează doar cei care au lucrat la piesă (4 dec 2026). */}
+      <Show when={deBifat().length > 0}>
+        <div>
+          <TitluParte>
+            Care producători executivi au lucrat la piesă?
+          </TitluParte>
+          <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px" }}>
+            <For each={deBifat()}>
+              {(om) => {
+                const bifat = () => props.alesi.includes(om.id);
+                return (
+                  <button
+                    type="button"
+                    aria-pressed={bifat()}
+                    onClick={() => comutaAutor(om.id)}
+                    style={{
+                      display: "inline-flex",
+                      "align-items": "center",
+                      gap: "8px",
+                      padding: "2px 12px 2px 2px",
+                      "border-radius": "999px",
+                      border: `2px solid ${bifat() ? C.lilaDeschis : C.linie}`,
+                      background: bifat() ? C.lilaDeschis : "transparent",
+                      color: bifat() ? C.negru : C.text,
+                      "font-size": "14px",
+                      "font-weight": 600,
+                      "font-family": "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Bulina om={om} />
+                    {numeScena(om)}
+                    <Show when={bifat()}>
+                      <Symbol size={14}>check</Symbol>
+                    </Show>
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      {/* ── Autorii */}
+      <div>
+        <TitluParte>Cine a lucrat la piesă</TitluParte>
+        <div
+          style={{
+            display: "flex",
+            "flex-wrap": "wrap",
+            gap: "6px",
+            "margin-bottom": "10px",
+          }}
+        >
+          <For each={props.alesi.filter((id) => !bifabili().has(id))}>
+            {(id) => {
+              const om = () => toti().get(id);
+              const eu = id === props.euId;
+              const blocat = id === props.fix;
+              return (
+                <Show when={om()}>
+                  {(o) => (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        "align-items": "center",
+                        gap: "8px",
+                        padding: blocat
+                          ? "4px 12px 4px 4px"
+                          : "4px 6px 4px 4px",
+                        "border-radius": "999px",
+                        background: blocat ? C.fundal : C.lilaDeschis,
+                        color: C.negru,
+                        "font-size": "14px",
+                        "font-weight": 600,
+                      }}
+                    >
+                      <Bulina om={o()} eu={eu} />
+                      {eu ? "Tu" : numeScena(o())}
+                      <Show when={!eu && !dinSesiune().has(id)}>
+                        <span style={{ color: C.stins, "font-weight": 400 }}>
+                          {doarNume().has(id)
+                            ? "echipa BBT"
+                            : "a trecut pe acolo"}
+                        </span>
+                      </Show>
+                      <Show when={!blocat}>
+                        <button
+                          type="button"
+                          onClick={() => comutaAutor(id)}
+                          aria-label={`Scoate-l pe ${numeScena(o())}`}
+                          style={{
+                            width: "24px",
+                            height: "24px",
+                            "border-radius": "50%",
+                            border: 0,
+                            background: "rgba(10,10,11,0.1)",
+                            color: C.negru,
+                            display: "flex",
+                            "align-items": "center",
+                            "justify-content": "center",
+                            cursor: "pointer",
+                            padding: 0,
+                          }}
+                        >
+                          <Symbol size={14}>close</Symbol>
+                        </button>
+                      </Show>
+                    </span>
+                  )}
+                </Show>
+              );
+            }}
+          </For>
+        </div>
+        <div style={{ position: "relative" }}>
+          <span
+            style={{
+              position: "absolute",
+              left: "14px",
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: C.stins,
+              display: "flex",
+              "pointer-events": "none",
+            }}
+          >
+            <Symbol size={18}>search</Symbol>
+          </span>
+          <input
+            type="text"
+            value={cautare()}
+            onInput={(e) => {
+              setCautare(e.currentTarget.value);
+              setLista(true);
+            }}
+            onFocus={() => setLista(true)}
+            onBlur={() => setLista(false)}
+            placeholder="A mai trecut cineva? Caută după numele de scenă"
+            autocomplete="off"
+            style={{ ...CAMP, "padding-left": "42px" }}
+          />
+          <Show when={lista() && cautare().trim()}>
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: "54px",
+                "z-index": 10,
+                padding: "6px",
+                "border-radius": "16px",
+                background: C.fundal,
+                "box-shadow": "0 10px 30px rgba(0,0,0,0.12)",
+                "max-height": "256px",
+                overflow: "auto",
+              }}
+            >
+              <Show
+                when={gasiti().length}
+                fallback={
+                  <p
+                    style={{
+                      margin: 0,
+                      padding: "12px",
+                      color: C.stins,
+                      "font-size": "14px",
+                    }}
+                  >
+                    Nimeni din tabără cu numele ăsta.
+                  </p>
+                }
+              >
+                <For each={gasiti()}>
+                  {(o) => (
+                    <button
+                      type="button"
+                      // `mousedown`, nu `click`: altfel `blur` de pe câmp închidea lista înainte să ajungă click-ul.
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        comutaAutor(o.id);
+                        setCautare("");
+                      }}
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        "align-items": "center",
+                        gap: "10px",
+                        padding: "8px 10px",
+                        border: 0,
+                        "border-radius": "12px",
+                        background: "transparent",
+                        "text-align": "left",
+                        "font-family": "inherit",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Bulina om={o} />
+                      <span style={{ "min-width": 0, flex: 1 }}>
+                        <span
+                          style={{
+                            display: "block",
+                            color: C.text,
+                            "font-size": "16px",
+                            "font-weight": 600,
+                            overflow: "hidden",
+                            "text-overflow": "ellipsis",
+                            "white-space": "nowrap",
+                          }}
+                        >
+                          {numeScena(o)}
+                        </span>
+                        <Show when={numeScena(o) !== o.numeComplet}>
+                          <span
+                            style={{
+                              display: "block",
+                              color: C.stins,
+                              "font-size": "14px",
+                              overflow: "hidden",
+                              "text-overflow": "ellipsis",
+                              "white-space": "nowrap",
+                            }}
+                          >
+                            {o.numeComplet}
+                          </span>
+                        </Show>
+                      </span>
+                      <Show when={props.alesi.includes(o.id)}>
+                        <span
+                          style={{
+                            color: C.stins,
+                            "font-size": "14px",
+                            "font-weight": 600,
+                          }}
+                        >
+                          Adăugat
+                        </span>
+                      </Show>
+                      <Show
+                        when={
+                          !props.alesi.includes(o.id) && doarNume().has(o.id)
+                        }
+                      >
+                        <span
+                          style={{
+                            color: C.stins,
+                            "font-size": "14px",
+                            "flex-shrink": 0,
+                          }}
+                        >
+                          echipa BBT
+                        </span>
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </Show>
+        </div>
+        <Show when={props.text}>
+          <p style={{ margin: "8px 0 0", color: C.stins, "font-size": "14px" }}>
+            {props.text}
+          </p>
+        </Show>
+      </div>
+    </>
+  );
+}
+
 export function IncarcaPiesaSesiunii(props: {
   campId: string;
   /**
@@ -222,47 +581,7 @@ export function IncarcaPiesaSesiunii(props: {
   const [mp3, setMp3] = createSignal<File | null>(null);
   const [durata, setDurata] = createSignal(0);
 
-  // ── Autorii
-  const toti = createMemo(() => {
-    const m = new Map<string, OmTabara>();
-    for (const o of [
-      ...props.oameniTabara,
-      ...props.colegiSesiune,
-      ...props.producatori,
-      ...(props.echipaBBT ?? []),
-    ])
-      if (!m.has(o.id)) m.set(o.id, o);
-    return m;
-  });
-  // Doar cei care altfel n-ar putea fi autori: cine e și coleg plătit sau din sesiune rămâne autor întreg, fără eticheta asta.
-  const doarNume = createMemo(() => {
-    const autoriIntregi = new Set(
-      [...props.oameniTabara, ...props.colegiSesiune, ...props.producatori].map(
-        (o) => o.id,
-      ),
-    );
-    return new Set(
-      (props.echipaBBT ?? [])
-        .filter((o) => !autoriIntregi.has(o.id))
-        .map((o) => o.id),
-    );
-  });
-  const dinSesiune = createMemo(
-    () =>
-      new Set([
-        ...props.colegiSesiune.map((c) => c.id),
-        ...props.producatori.map((p) => p.id),
-      ]),
-  );
-  // Mai mulți executivi (4 dec 2026, userul: „se selectează la upload per piesă care din produceri au participat”): stau
-  // deoparte, ca bife NEBIFATE, și omul alege care au lucrat la piesa asta. Cu unul singur rămâne ca înainte, trecut
-  // automat (D4). Cel care încarcă nu apare printre bife: e oricum autor („Tu”). Ca pe site și în aplicație.
-  const deBifat = createMemo(() =>
-    props.producatori.length > 1
-      ? props.producatori.filter((p) => p.id !== props.euId)
-      : [],
-  );
-  const bifabili = createMemo(() => new Set(deBifat().map((p) => p.id)));
+  // ── Autorii (alegerea e în `AlegeAutori`, comună cu „Modifică piesa”)
   // Omul curent e mereu printre autori; colegii și producătorul se pot scoate. Citiți o dată, la deschidere: o recitire a
   // sesiunilor cât formularul e deschis n-ar trebui să pună înapoi pe cine omul a scos cu ×.
   const [alesi, setAlesi] = createSignal<string[]>(
@@ -274,27 +593,11 @@ export function IncarcaPiesaSesiunii(props: {
       ].filter((v, i, a) => v && a.indexOf(v) === i),
     ),
   );
-  const [cautare, setCautare] = createSignal("");
   // „Pe profil” (30 nov 2026, userul, varianta B), ca pe site: pornit implicit, ca piesa să rămână amintire pe profiluri.
   const [peProfil, setPeProfil] = createSignal(true);
-  const [lista, setLista] = createSignal(false);
-  const gasiti = createMemo(() => {
-    const q = faraDiacritice(cautare().trim());
-    if (!q) return [];
-    return [...toti().values()]
-      .filter((o) => o.id !== props.euId)
-      .filter(
-        (o) =>
-          faraDiacritice(numeScena(o)).includes(q) ||
-          faraDiacritice(o.numeComplet).includes(q),
-      )
-      .slice(0, 8);
-  });
-
-  function comutaAutor(id: string) {
-    if (id === props.euId) return;
-    setAlesi((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
-  }
+  const cuBifeExecutivi = () =>
+    props.producatori.length > 1 &&
+    props.producatori.some((p) => p.id !== props.euId);
 
   // ── Trimiterea
   const lipsesc = createMemo(
@@ -439,267 +742,21 @@ export function IncarcaPiesaSesiunii(props: {
         />
       </div>
 
-      {/* ── Producătorii executivi, când sunt mai mulți: se bifează doar cei care au lucrat la piesă (4 dec 2026). */}
-      <Show when={deBifat().length > 0}>
-        <div>
-          <TitluParte>
-            Care producători executivi au lucrat la piesă?
-          </TitluParte>
-          <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px" }}>
-            <For each={deBifat()}>
-              {(om) => {
-                const bifat = () => alesi().includes(om.id);
-                return (
-                  <button
-                    type="button"
-                    aria-pressed={bifat()}
-                    onClick={() => comutaAutor(om.id)}
-                    style={{
-                      display: "inline-flex",
-                      "align-items": "center",
-                      gap: "8px",
-                      padding: "2px 12px 2px 2px",
-                      "border-radius": "999px",
-                      border: `2px solid ${bifat() ? C.lilaDeschis : C.linie}`,
-                      background: bifat() ? C.lilaDeschis : "transparent",
-                      color: bifat() ? C.negru : C.text,
-                      "font-size": "14px",
-                      "font-weight": 600,
-                      "font-family": "inherit",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Bulina om={om} />
-                    {numeScena(om)}
-                    <Show when={bifat()}>
-                      <Symbol size={14}>check</Symbol>
-                    </Show>
-                  </button>
-                );
-              }}
-            </For>
-          </div>
-        </div>
-      </Show>
-
-      {/* ── Autorii */}
-      <div>
-        <TitluParte>Cine a lucrat la piesă</TitluParte>
-        <div
-          style={{
-            display: "flex",
-            "flex-wrap": "wrap",
-            gap: "6px",
-            "margin-bottom": "10px",
-          }}
-        >
-          <For each={alesi().filter((id) => !bifabili().has(id))}>
-            {(id) => {
-              const om = () => toti().get(id);
-              const eu = id === props.euId;
-              return (
-                <Show when={om()}>
-                  {(o) => (
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        "align-items": "center",
-                        gap: "8px",
-                        padding: eu ? "4px 12px 4px 4px" : "4px 6px 4px 4px",
-                        "border-radius": "999px",
-                        background: eu ? C.fundal : C.lilaDeschis,
-                        color: C.negru,
-                        "font-size": "14px",
-                        "font-weight": 600,
-                      }}
-                    >
-                      <Bulina om={o()} eu={eu} />
-                      {eu ? "Tu" : numeScena(o())}
-                      <Show when={!eu && !dinSesiune().has(id)}>
-                        <span style={{ color: C.stins, "font-weight": 400 }}>
-                          {doarNume().has(id)
-                            ? "echipa BBT"
-                            : "a trecut pe acolo"}
-                        </span>
-                      </Show>
-                      <Show when={!eu}>
-                        <button
-                          type="button"
-                          onClick={() => comutaAutor(id)}
-                          aria-label={`Scoate-l pe ${numeScena(o())}`}
-                          style={{
-                            width: "24px",
-                            height: "24px",
-                            "border-radius": "50%",
-                            border: 0,
-                            background: "rgba(10,10,11,0.1)",
-                            color: C.negru,
-                            display: "flex",
-                            "align-items": "center",
-                            "justify-content": "center",
-                            cursor: "pointer",
-                            padding: 0,
-                          }}
-                        >
-                          <Symbol size={14}>close</Symbol>
-                        </button>
-                      </Show>
-                    </span>
-                  )}
-                </Show>
-              );
-            }}
-          </For>
-        </div>
-        <div style={{ position: "relative" }}>
-          <span
-            style={{
-              position: "absolute",
-              left: "14px",
-              top: "50%",
-              transform: "translateY(-50%)",
-              color: C.stins,
-              display: "flex",
-              "pointer-events": "none",
-            }}
-          >
-            <Symbol size={18}>search</Symbol>
-          </span>
-          <input
-            type="text"
-            value={cautare()}
-            onInput={(e) => {
-              setCautare(e.currentTarget.value);
-              setLista(true);
-            }}
-            onFocus={() => setLista(true)}
-            onBlur={() => setLista(false)}
-            placeholder="A mai trecut cineva? Caută după numele de scenă"
-            autocomplete="off"
-            style={{ ...CAMP, "padding-left": "42px" }}
-          />
-          <Show when={lista() && cautare().trim()}>
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: "54px",
-                "z-index": 10,
-                padding: "6px",
-                "border-radius": "16px",
-                background: C.fundal,
-                "box-shadow": "0 10px 30px rgba(0,0,0,0.12)",
-                "max-height": "256px",
-                overflow: "auto",
-              }}
-            >
-              <Show
-                when={gasiti().length}
-                fallback={
-                  <p
-                    style={{
-                      margin: 0,
-                      padding: "12px",
-                      color: C.stins,
-                      "font-size": "14px",
-                    }}
-                  >
-                    Nimeni din tabără cu numele ăsta.
-                  </p>
-                }
-              >
-                <For each={gasiti()}>
-                  {(o) => (
-                    <button
-                      type="button"
-                      // `mousedown`, nu `click`: altfel `blur` de pe câmp închidea lista înainte să ajungă click-ul.
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        comutaAutor(o.id);
-                        setCautare("");
-                      }}
-                      style={{
-                        width: "100%",
-                        display: "flex",
-                        "align-items": "center",
-                        gap: "10px",
-                        padding: "8px 10px",
-                        border: 0,
-                        "border-radius": "12px",
-                        background: "transparent",
-                        "text-align": "left",
-                        "font-family": "inherit",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <Bulina om={o} />
-                      <span style={{ "min-width": 0, flex: 1 }}>
-                        <span
-                          style={{
-                            display: "block",
-                            color: C.text,
-                            "font-size": "16px",
-                            "font-weight": 600,
-                            overflow: "hidden",
-                            "text-overflow": "ellipsis",
-                            "white-space": "nowrap",
-                          }}
-                        >
-                          {numeScena(o)}
-                        </span>
-                        <Show when={numeScena(o) !== o.numeComplet}>
-                          <span
-                            style={{
-                              display: "block",
-                              color: C.stins,
-                              "font-size": "14px",
-                              overflow: "hidden",
-                              "text-overflow": "ellipsis",
-                              "white-space": "nowrap",
-                            }}
-                          >
-                            {o.numeComplet}
-                          </span>
-                        </Show>
-                      </span>
-                      <Show when={alesi().includes(o.id)}>
-                        <span
-                          style={{
-                            color: C.stins,
-                            "font-size": "14px",
-                            "font-weight": 600,
-                          }}
-                        >
-                          Adăugat
-                        </span>
-                      </Show>
-                      <Show
-                        when={!alesi().includes(o.id) && doarNume().has(o.id)}
-                      >
-                        <span
-                          style={{
-                            color: C.stins,
-                            "font-size": "14px",
-                            "flex-shrink": 0,
-                          }}
-                        >
-                          echipa BBT
-                        </span>
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </Show>
-            </div>
-          </Show>
-        </div>
-        <p style={{ margin: "8px 0 0", color: C.stins, "font-size": "14px" }}>
-          {deBifat().length > 0
+      <AlegeAutori
+        colegiSesiune={props.colegiSesiune}
+        producatori={props.producatori}
+        oameniTabara={props.oameniTabara}
+        echipaBBT={props.echipaBBT}
+        euId={props.euId}
+        fix={props.euId}
+        alesi={alesi()}
+        laAlesi={setAlesi}
+        text={
+          cuBifeExecutivi()
             ? "Colegii din sesiune sunt trecuți deja. Scoate-l pe cine n-a lucrat la piesa asta."
-            : "Colegii din sesiune și producătorul sunt trecuți deja. Scoate-l pe cine n-a lucrat la piesa asta."}
-        </p>
-      </div>
+            : "Colegii din sesiune și producătorul sunt trecuți deja. Scoate-l pe cine n-a lucrat la piesa asta."
+        }
+      />
 
       {/* Pe profil: comutator pornit implicit, chiar deasupra butonului (varianta B, ca pe site și în aplicație). */}
       <div
@@ -1577,16 +1634,35 @@ const mesajEroare = (err: unknown, implicit: string) =>
  *   poză ca la încărcare (`ZonaArtwork`): QR pe calculator, camera sau galeria pe telefon.
  * - „Reîncadrează” (6 dec 2026): alt pătrat din poza de acum a copertei, și pe calculator (vezi `reincadreaza`). Pleacă cu
  *   `reincadrare=1`, ca serverul să păstreze poza întreagă pentru reîncadrarea următoare.
- * Titlul, autorii, like-urile și voturile rămân. Regula (doar producătorii executivi ai sesiunii, până la 03:00 după
- * ultima zi) e pe server, iar butonul apare doar când serverul trimite `poateInlocui`.
+ * - titlul și autorii (6 dec 2026, userul: „unii scriu greșit din greșeală și apoi nu mai pot modifica”, apoi „asemenea și
+ *   autorii, să-i modifice, să mai adauge”), cu aceeași alegere ca la încărcare (`AlegeAutori`), prin `songs/[id]/detalii`.
+ * Like-urile și voturile rămân. Regula (doar producătorii executivi ai sesiunii, până la 03:00 după ultima zi) e pe server,
+ * iar butonul apare doar când serverul trimite `poateInlocui`.
  *
  * Respins (ca pe site): ștergerea piesei și urcarea ei din nou. Ar fi pierdut like-urile și voturile.
- * ⚠️ Coperta pleacă înaintea fișierului: e mică și pică rar, iar dacă pică MP3-ul, omul nu mai trebuie să refacă poza.
+ * ⚠️ Ordinea, ca pe site: titlul și autorii, apoi coperta, apoi fișierul. Cele mici și care pică rar pleacă întâi: dacă pică
+ *   MP3-ul, omul nu le mai reface.
  */
 export function InlocuiesteFisierul(props: {
-  piesa: { id: string; title: string; coverUrl?: string | null };
+  piesa: {
+    id: string;
+    title: string;
+    coverUrl?: string | null;
+    uploadedBy: { id: string; numeComplet: string; numeAfisat?: string | null };
+    contributori?: {
+      id: string;
+      numeComplet: string;
+      numeAfisat?: string | null;
+    }[];
+  };
   /** Sesiunea piesei: ciorna QR a copertei se cere pe ea. */
   sesiuneId: string;
+  /** Pentru autori, ca la încărcare. */
+  colegiSesiune: OmTabara[];
+  producatori: OmTabara[];
+  oameniTabara: OmTabara[];
+  echipaBBT?: OmTabara[];
+  euId: string;
   /** Ceva s-a schimbat pe piesă: lista se recitește și panoul se închide. */
   laInlocuit: () => void;
   laInchide: () => void;
@@ -1604,6 +1680,33 @@ export function InlocuiesteFisierul(props: {
   const [eroare, setEroare] = createSignal("");
   const [trimite, setTrimite] = createSignal(false);
 
+  // ── Titlul și autorii, cum sunt acum pe piesă, citiți o dată la deschidere. Cine a urcat-o rămâne autor fix
+  // (`contributoriPermisi` pe server).
+  const autoriInitiali = untrack(() =>
+    props.piesa.contributori?.length
+      ? props.piesa.contributori.map((c) => c.id)
+      : [props.piesa.uploadedBy.id],
+  );
+  const cunoscuti = untrack((): OmTabara[] => [
+    props.piesa.uploadedBy,
+    ...(props.piesa.contributori ?? []),
+  ]);
+  const [titlu, setTitlu] = createSignal(untrack(() => props.piesa.title));
+  const [alesi, setAlesi] = createSignal<string[]>(autoriInitiali);
+  // Salvate deja pe server (când pică apoi coperta sau MP3-ul): lista se recitește la închidere, ca la copertă.
+  const [detaliiSalvate, setDetaliiSalvate] = createSignal(false);
+  // Ce e acum pe server. Mutat după o salvare reușită: dacă pică apoi coperta sau MP3-ul, a doua apăsare nu le mai retrimite.
+  const [baza, setBaza] = createSignal({
+    titlu: untrack(() => props.piesa.title),
+    autori: autoriInitiali,
+  });
+  const titluSchimbat = () => titlu().trim() !== baza().titlu;
+  const autoriSchimbati = () =>
+    alesi().length !== baza().autori.length ||
+    alesi().some((id) => !baza().autori.includes(id));
+  const areSchimbari = () =>
+    !!mp3() || !!artwork() || titluSchimbat() || autoriSchimbati();
+
   // Poza din care se reîncadrează, adusă de server; `veche` = piesa n-are poza întreagă, doar pătratul de acum.
   const [deReincadrat, setDeReincadrat] = createSignal<{
     blob: Blob;
@@ -1613,7 +1716,7 @@ export function InlocuiesteFisierul(props: {
 
   const copertaActuala = () => copertaNoua() ?? props.piesa.coverUrl ?? null;
   const inchide = () =>
-    copertaNoua() ? props.laInlocuit() : props.laInchide();
+    copertaNoua() || detaliiSalvate() ? props.laInlocuit() : props.laInchide();
   /** Pătratul nou ales cu „Reîncadrează”, încă nesalvat. */
   const reincadrat = () => {
     const a = artwork();
@@ -1658,10 +1761,38 @@ export function InlocuiesteFisierul(props: {
   async function salveaza() {
     const f = mp3();
     const a = artwork();
-    if ((!f && !a) || trimite()) return;
+    if (!areSchimbari() || trimite()) return;
+    if (!titlu().trim()) return setEroare("Titlul nu poate rămâne gol.");
     setTrimite(true);
     setEroare("");
     try {
+      if (titluSchimbat() || autoriSchimbati()) {
+        try {
+          await cerereCont(
+            sesiune(),
+            `/api/public/songs/${props.piesa.id}/detalii`,
+            {
+              // Fără `content-type` scris aici: `raspunsCont` îl pune singur la corp text.
+              method: "POST",
+              body: JSON.stringify({
+                ...(titluSchimbat() ? { titlu: titlu().trim() } : {}),
+                ...(autoriSchimbati() ? { contributorIds: alesi() } : {}),
+              }),
+            },
+          );
+          setDetaliiSalvate(true);
+          setBaza({ titlu: titlu().trim(), autori: alesi() });
+        } catch (err) {
+          // Ex. „Tabăra s-a terminat, titlul și autorii nu se mai pot schimba”; restul e rețeaua.
+          setEroare(
+            mesajEroare(
+              err,
+              "Titlul și autorii nu s-au salvat. Încearcă din nou.",
+            ),
+          );
+          return;
+        }
+      }
       if (a) {
         try {
           const fd = new FormData();
@@ -1739,12 +1870,12 @@ export function InlocuiesteFisierul(props: {
         </p>
         {/* Titlul piesei ca text, nu pastilă: lângă butoane ar fi arătat ca încă un buton (regula pastilelor, ca pe site). */}
         <span style={{ color: C.stins, "font-size": "14px" }}>
-          {props.piesa.title}
+          {baza().titlu}
         </span>
       </div>
       <p style={{ margin: 0, color: C.text, "font-size": "16px" }}>
-        Ai pus altă copertă sau altă variantă? Schimbă aici ce a ieșit greșit.
-        Titlul, autorii și voturile rămân.
+        Ai greșit titlul, autorii, coperta sau ai pus altă variantă? Schimbă
+        aici ce a ieșit greșit. Like-urile și voturile rămân.
       </p>
 
       {/* ── Coperta */}
@@ -1905,6 +2036,19 @@ export function InlocuiesteFisierul(props: {
         </Switch>
       </div>
 
+      {/* ── Titlu */}
+      <label style={{ display: "block" }}>
+        <TitluParte>Titlu</TitluParte>
+        <input
+          type="text"
+          value={titlu()}
+          onInput={(e) => setTitlu(e.currentTarget.value)}
+          placeholder="ex. Deep House de dimineață"
+          maxLength={160}
+          style={CAMP}
+        />
+      </label>
+
       {/* ── Fișierul */}
       <div>
         <TitluParte>Piesa</TitluParte>
@@ -1917,6 +2061,18 @@ export function InlocuiesteFisierul(props: {
           opreste={trimite()}
         />
       </div>
+
+      <AlegeAutori
+        colegiSesiune={props.colegiSesiune}
+        producatori={props.producatori}
+        oameniTabara={props.oameniTabara}
+        echipaBBT={props.echipaBBT}
+        cunoscuti={cunoscuti}
+        euId={props.euId}
+        fix={props.piesa.uploadedBy.id}
+        alesi={alesi()}
+        laAlesi={setAlesi}
+      />
 
       <Show when={eroare()}>
         <p style={{ margin: 0, color: C.rosu, "font-size": "14px" }}>
@@ -1935,7 +2091,7 @@ export function InlocuiesteFisierul(props: {
         <Buton
           piele="roz"
           onClick={salveaza}
-          dezactivat={(!mp3() && !artwork()) || trimite()}
+          dezactivat={!areSchimbari() || trimite()}
         >
           {trimite() ? "Se salvează…" : "Salvează"}
         </Buton>
