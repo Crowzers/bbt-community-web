@@ -82,6 +82,9 @@ export interface Piesa {
   echipa?: AutorPiesa[];
   /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
   corectieVolum?: number | null;
+  /** Adresa semnată care expiră și biletul care cere alta (8 dec 2026), vezi `muzica/adresaPiesa.ts`. */
+  urlExpiraLa?: string | null;
+  biletRedare?: string | null;
 }
 
 export interface SesiunePentruUrcare {
@@ -126,6 +129,8 @@ export const piesaRedata = (
   // Pe ecranul blocat (7 dec 2026): aceiași oameni ca pe cardul piesei, cu numele de pe card.
   autori: (p.contributori ?? p.echipa ?? []).map(numeAutor).join(", ") || null,
   corectieVolum: p.corectieVolum,
+  urlExpiraLa: p.urlExpiraLa,
+  biletRedare: p.biletRedare,
 });
 
 /** „3:07". */

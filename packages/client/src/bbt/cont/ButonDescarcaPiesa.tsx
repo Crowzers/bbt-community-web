@@ -63,13 +63,14 @@ export function ButonDescarcaPiesa(props: {
         "border-radius": "999px",
         border: `1px solid ${C.linie}`,
         background: "transparent",
-        color: C.stins,
+        // 8 dec 2026, userul: „fă iconița mai vizibilă”. Săgeata era gri, de 16: acum neagră, de 20, ca pe site.
+        color: C.text,
         cursor: lucrez() ? "progress" : "pointer",
         opacity: lucrez() ? 0.5 : 1,
       }}
     >
       {/* Clepsidra cât vine fișierul (până la 15 MB): doar estompat, butonul nu spunea că lucrează. Hub-ul n-are rotiță. */}
-      <Symbol size={16}>{lucrez() ? "hourglass_empty" : "download"}</Symbol>
+      <Symbol size={20}>{lucrez() ? "hourglass_empty" : "download"}</Symbol>
     </button>
   );
 }

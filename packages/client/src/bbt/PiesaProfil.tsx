@@ -2,8 +2,13 @@ import { Show, createEffect, createSignal, onCleanup } from "solid-js";
 
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
-import { C } from "./cont/ui";
 import { oSinguraPiesa } from "./cont/tabara/redareUnica";
+import { C } from "./cont/ui";
+import {
+  adresaNoua,
+  caleaFisierului,
+  expiraCurand,
+} from "./muzica/adresaPiesa";
 import { formateazaDurata } from "./vocal/nume";
 import { volumAuzit } from "./volumEgalat";
 
@@ -16,6 +21,9 @@ export type UltimaPiesa = {
   sursa: string | null;
   /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
   corectieVolum?: number | null;
+  /** Adresa semnată care expiră și biletul care cere alta (8 dec 2026), vezi `muzica/adresaPiesa.ts`. */
+  urlExpiraLa?: string | null;
+  biletRedare?: string | null;
 };
 
 /**
@@ -35,6 +43,50 @@ export function PiesaProfil(props: {
   const [pozitie, setPozitie] = createSignal(0);
   const [durata, setDurata] = createSignal(0);
   let audio!: HTMLAudioElement;
+  /* Adresa nouă (8 dec 2026, piesele în bucketul privat): cardul poate sta deschis peste ora cât ține adresa semnată. La
+     play pe o adresă moartă sau la eroare se cere una nouă, de la aceeași secundă, cel mult o dată pe minut (o eroare care
+     se repetă imediat e a fișierului, nu a adresei).
+     ⚠️ `src` NU e legat reactiv de `props.piesa.url`: profilul se reîncarcă la revenirea în fereastră și aduce aceeași piesă
+     semnată altfel, iar `<audio>` s-ar fi reîncărcat, oprind piesa în mijloc. Se schimbă doar la alt fișier (altă cale). */
+  let adresaNouaLa: string | undefined;
+  let ultimaIncercare = 0;
+  let caleIncarcata = "";
+
+  createEffect(() => {
+    const url = props.piesa.url;
+    if (caleaFisierului(url) === caleIncarcata) return;
+    caleIncarcata = caleaFisierului(url);
+    adresaNouaLa = undefined;
+    ultimaIncercare = 0;
+    audio.src = url;
+  });
+
+  async function peAdresaNoua(cantaDupa: boolean) {
+    const acum = Date.now();
+    if (acum - ultimaIncercare < 60_000 || !props.piesa.biletRedare)
+      return false;
+    ultimaIncercare = acum;
+    const id = props.piesa.id;
+    const n = await adresaNoua(id, props.piesa.biletRedare);
+    if (!n || props.piesa.id !== id) return false;
+    const pozitieVeche = audio.currentTime;
+    adresaNouaLa = n.urlExpiraLa ?? undefined;
+    audio.src = n.url;
+    if (pozitieVeche > 0) audio.currentTime = pozitieVeche;
+    if (cantaDupa) void audio.play().catch(() => {});
+    return true;
+  }
+
+  function reda() {
+    const expira = adresaNouaLa ? { urlExpiraLa: adresaNouaLa } : props.piesa;
+    if (expiraCurand(expira, 60_000)) {
+      void peAdresaNoua(true).then((ok) => {
+        if (!ok) void audio.play().catch(() => {});
+      });
+      return;
+    }
+    void audio.play().catch(() => {});
+  }
 
   onCleanup(() => audio.pause());
 
@@ -78,11 +130,14 @@ export function PiesaProfil(props: {
           audio = el;
           onCleanup(oSinguraPiesa(el));
         }}
-        src={props.piesa.url}
         preload="none"
         onPlay={() => setCanta(true)}
         onPause={() => setCanta(false)}
         onEnded={() => setCanta(false)}
+        onError={() => {
+          const cod = audio.error?.code;
+          if (cod === 2 || cod === 4) void peAdresaNoua(canta());
+        }}
         onTimeUpdate={() => setPozitie(audio.currentTime)}
         onLoadedMetadata={() =>
           setDurata(Number.isFinite(audio.duration) ? audio.duration : 0)
@@ -180,7 +235,7 @@ export function PiesaProfil(props: {
           type="button"
           class="bbt-moale"
           aria-label={canta() ? "Pauză" : "Ascultă"}
-          onClick={() => (canta() ? audio.pause() : void audio.play())}
+          onClick={() => (canta() ? audio.pause() : reda())}
           style={{
             width: "34px",
             height: "34px",

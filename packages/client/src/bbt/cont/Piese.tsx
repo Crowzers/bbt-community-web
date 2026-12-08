@@ -39,6 +39,9 @@ type PiesaMea = {
   challenge?: { titlu: string } | null;
   /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
   corectieVolum?: number | null;
+  /** Adresa semnată care expiră și biletul care cere alta (8 dec 2026), vezi `muzica/adresaPiesa.ts`. */
+  urlExpiraLa?: string | null;
+  biletRedare?: string | null;
 };
 
 /** „3:07". */
@@ -56,6 +59,8 @@ const redata = (p: PiesaMea): PiesaRedata => ({
   durata: p.duration,
   sursa: p.camp?.nume ?? p.challenge?.titlu ?? null,
   corectieVolum: p.corectieVolum,
+  urlExpiraLa: p.urlExpiraLa,
+  biletRedare: p.biletRedare,
 });
 
 /**

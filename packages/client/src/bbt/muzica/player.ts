@@ -3,6 +3,15 @@ import { createSignal } from "solid-js";
 import { oSinguraPiesa } from "../cont/tabara/redareUnica";
 import { volumAuzit } from "../volumEgalat";
 
+import {
+  type AdresaRedare,
+  ADRESA_MOARTA_MS,
+  MARGINE_EXPIRARE_MS,
+  adresaNoua,
+  caleaFisierului,
+  expiraCurand,
+} from "./adresaPiesa";
+
 /**
  * BBT: UN singur player de piese pentru tot hub-ul (7 dec 2026), ca în aplicație (`mobil/src/muzica/player.ts`) și ca pe site
  * (`website/src/components/player/PlayerProvider.tsx`, în layoutul rădăcină). Stă la nivel de modul, deci nu ține de nicio
@@ -33,6 +42,12 @@ export type PiesaRedata = {
   autori?: string | null;
   /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei. Lipsă = 1 (admin vechi). */
   corectieVolum?: number | null;
+  /**
+   * Piesele în bucketul privat (8 dec 2026): `url` e o adresă semnată care ține cam o oră, `urlExpiraLa` spune când moare, iar
+   * `biletRedare` (30 de zile) cere alta (`adresaPiesa.ts`). Lipsă = adresă publică veche, care nu expiră.
+   */
+  urlExpiraLa?: string | null;
+  biletRedare?: string | null;
 };
 
 export type Repetare = "nu" | "tot" | "una";
@@ -177,6 +192,91 @@ function puneButoaneleSistemului() {
   });
 }
 
+/* Adresa care expiră (8 dec 2026, piesele în bucketul privat), ca pe site (`PlayerProvider.tsx`). Adresa unei piese ține cam
+   o oră, deci playerul cere singur alta:
+   1. la pornirea unei piese a cărei adresă a murit deja (pagina deschisă de ore);
+   2. din timp, pentru piesa URMĂTOARE, la fiecare pornire: pe iPhone-ul blocat trecerea la următoarea trebuie să găsească
+      adresa bună pe loc, fără drum la server între piese;
+   3. la reluarea după o pauză lungă și la eroarea `<audio>`: o dată, de la aceeași secundă, și cântă mai departe dacă cânta.
+   Adresele noi stau aici, pe id: listele de pe pagini țin obiectele lor, cu adresa de la încărcarea paginii. */
+const adreseNoi = new Map<string, AdresaRedare>();
+const cereriAdresa = new Map<string, Promise<AdresaRedare | null>>();
+const ultimaReimprospatare = new Map<string, number>();
+/** Când moare adresa încărcată acum în `<audio>` (null = publică, nu moare). */
+let expiraIncarcata: string | null = null;
+/** Ce a cerut omul ultima dată: pe o eroare de rețea unele browsere nu trec `paused` pe adevărat. */
+let vreaSaCante = false;
+
+const expiraLa = (x: { urlExpiraLa?: string | null }) =>
+  x.urlExpiraLa ? new Date(x.urlExpiraLa).getTime() : Infinity;
+
+/** Piesa cu cea mai proaspătă adresă știută: a ei sau una cerută între timp. */
+function cuAdresaLaZi(p: PiesaRedata): PiesaRedata {
+  const n = adreseNoi.get(p.id);
+  // Doar pentru același fișier: o adresă cerută înainte de „Modifică piesa” ar fi adus înapoi MP3-ul vechi.
+  if (!n || caleaFisierului(n.url) !== caleaFisierului(p.url)) return p;
+  return expiraLa(n) > expiraLa(p) ? { ...p, ...n } : p;
+}
+
+/** Cere adresa nouă și o ține minte. O singură cerere pe piesă în același timp. Nu atinge `<audio>`. */
+function improspateaza(p: PiesaRedata) {
+  const inCurs = cereriAdresa.get(p.id);
+  if (inCurs) return inCurs;
+  const cerere = adresaNoua(p.id, p.biletRedare).then((n) => {
+    cereriAdresa.delete(p.id);
+    if (n) adreseNoi.set(p.id, n);
+    return n;
+  });
+  cereriAdresa.set(p.id, cerere);
+  return cerere;
+}
+
+/**
+ * Piesa curentă trece pe o adresă nouă, de la secunda unde era. `false` = n-a primit adresă sau a mai încercat în ultimul
+ * minut: o eroare care se repetă imediat e a fișierului, nu a adresei, iar fără prag playerul ar bate la server în buclă.
+ */
+async function reiaPeAdresaNoua(cantaDupa: boolean): Promise<boolean> {
+  const p = curenta();
+  const a = audio;
+  if (!a || !p?.biletRedare) return false;
+  const acum = Date.now();
+  if (acum - (ultimaReimprospatare.get(p.id) ?? 0) < 60_000) return false;
+  ultimaReimprospatare.set(p.id, acum);
+  const pozitieVeche = a.currentTime;
+  const n = await improspateaza(p);
+  if (!n) return false;
+  if (curenta()?.id !== p.id) return true; // omul a trecut între timp la alta: ea are adresa ei
+  a.src = n.url;
+  a.dataset.url = n.url;
+  expiraIncarcata = n.urlExpiraLa;
+  // Înainte de metadate, `currentTime` devine poziția de pornire (așa cere standardul), deci se poate scrie acum.
+  if (pozitieVeche > 0) {
+    a.currentTime = pozitieVeche;
+    setPozitie(pozitieVeche);
+  }
+  setCurenta({ ...p, ...n });
+  if (cantaDupa) {
+    cereRedareInFundal();
+    setSeIncarca(true);
+    a.play().catch(() => setSeIncarca(false));
+  }
+  return true;
+}
+
+/** Adresa piesei care urmează, cerută din timp dacă ar muri până se termină cea de acum. */
+function pregatesteUrmatoarea() {
+  const p = curenta();
+  const urm =
+    ordine()[loc() + 1] ?? (repeta() === "tot" ? ordine()[0] : undefined);
+  if (!p || !urm || urm.id === p.id) return;
+  const a = audio;
+  const ramasMs =
+    Math.max(0, (a?.duration || p.durata || 600) - (a?.currentTime ?? 0)) *
+    1000;
+  const u = cuAdresaLaZi(urm);
+  if (expiraCurand(u, MARGINE_EXPIRARE_MS + ramasMs)) void improspateaza(u);
+}
+
 /** Elementul se face la prima piesă pornită: până atunci hub-ul n-are niciun `Audio` de piese. */
 function audioul() {
   if (audio) return audio;
@@ -184,11 +284,14 @@ function audioul() {
   // Fără preîncărcare: piesa se trage doar când pornește.
   a.preload = "none";
   a.onplay = () => {
+    vreaSaCante = true;
     setCanta(true);
     if (areMediaSession()) navigator.mediaSession.playbackState = "playing";
     trimitePozitia(a);
+    pregatesteUrmatoarea();
   };
   a.onpause = () => {
+    vreaSaCante = false;
     setCanta(false);
     if (areMediaSession() && curenta())
       navigator.mediaSession.playbackState = "paused";
@@ -205,10 +308,20 @@ function audioul() {
   a.onseeked = () => trimitePozitia(a);
   a.onerror = () => {
     if (!curenta()) return;
-    setSeIncarca(false);
-    setAPicat(true);
+    const arata = () => {
+      setSeIncarca(false);
+      setAPicat(true);
+    };
+    // Întâi o adresă nouă (cea veche a expirat, cel mai des după o pauză lungă), abia apoi eroarea. Doar pe erorile de rețea
+    // și de sursă (2, 4: R2 dă 403 pe o adresă expirată); un fișier stricat (3) n-are ce câștiga dintr-o adresă nouă.
+    const cod = a.error?.code;
+    if (cod !== 2 && cod !== 4) return arata();
+    void reiaPeAdresaNoua(vreaSaCante || !a.paused).then((ok) => {
+      if (!ok) arata();
+    });
   };
   a.onended = () => {
+    vreaSaCante = false;
     if (repeta() === "una") {
       a.currentTime = 0;
       void a.play();
@@ -229,26 +342,60 @@ function audioul() {
  * Pornește piesa (sau o reia de unde a rămas, dacă e cea încărcată). `lista` = piesele de pe ecranul de unde a pornit, în
  * ordinea lor: din ea vine „următoarea”. Fără listă, coada rămâne cea de dinainte.
  */
-export function porneste(p: PiesaRedata, lista?: PiesaRedata[]) {
+export function porneste(piesa: PiesaRedata, lista?: PiesaRedata[]) {
   if (lista) {
     setCoada(lista);
-    if (amestecate()) setAmestecate(amesteca(lista, p));
+    if (amestecate()) setAmestecate(amesteca(lista, piesa));
   }
+  const p = cuAdresaLaZi(piesa);
   const a = audioul();
   setAPicat(false);
-  // Și adresa: piesa cu fișierul înlocuit („Modifică piesa”) are același id, dar alt MP3.
-  if (curenta()?.id !== p.id || a.dataset.url !== p.url) {
-    a.src = p.url;
-    a.dataset.url = p.url;
-    // Piesă nouă, factor nou: volumul omului rămâne, se schimbă doar cât de tare iese piesa asta. Toate schimbările de piesă,
-    // inclusiv trecerea singură la următoarea, trec pe aici.
-    a.volume = volumAuzit(volum(), p.corectieVolum);
-    setPozitie(0);
-    setLungime(p.durata ?? 0);
-  }
+  // Și fișierul: piesa cu MP3-ul înlocuit („Modifică piesa”) are același id, dar altă cale. ⚠️ Calea, NU adresa întreagă
+  // (8 dec 2026): adresa semnată se schimbă la fiecare cerere, iar compararea ei întregi ar fi luat piesa de la capăt la
+  // fiecare play după pauză.
+  const altFisier =
+    curenta()?.id !== p.id ||
+    caleaFisierului(a.dataset.url) !== caleaFisierului(p.url);
   // Și când e aceeași piesă: obiectul nou poate aduce alt titlu sau altă copertă (piesa modificată între timp).
   setCurenta(p);
   trimiteDatelePiesei(p);
+  if (altFisier) {
+    setPozitie(0);
+    setLungime(p.durata ?? 0);
+    // Adresa moartă (pagina deschisă de ore): întâi una nouă, apoi piesa. Cea de dinainte tace cât așteptăm.
+    if (p.biletRedare && expiraCurand(p, ADRESA_MOARTA_MS)) {
+      a.pause();
+      setSeIncarca(true);
+      void improspateaza(p).then((n) => {
+        if (curenta()?.id !== p.id) return; // omul a trecut între timp la alta
+        incarcaSiCanta(a, n ? { ...p, ...n } : p);
+      });
+      return;
+    }
+    incarcaSiCanta(a, p);
+    return;
+  }
+  // Aceeași piesă, reluată după o pauză lungă: adresa din `<audio>` a murit, deci de la aceeași secundă pe una nouă.
+  if (a.paused && expiraCurand({ urlExpiraLa: expiraIncarcata }, 0)) {
+    setSeIncarca(true);
+    void reiaPeAdresaNoua(true).then((ok) => {
+      if (!ok) a.play().catch(() => setSeIncarca(false));
+    });
+    return;
+  }
+  cereRedareInFundal();
+  setSeIncarca(true);
+  a.play().catch(() => setSeIncarca(false));
+}
+
+/** Piesa nouă în `<audio>`, apoi play. Toate schimbările de piesă, inclusiv trecerea singură la următoarea, trec pe aici. */
+function incarcaSiCanta(a: HTMLAudioElement, p: PiesaRedata) {
+  a.src = p.url;
+  a.dataset.url = p.url;
+  expiraIncarcata = p.urlExpiraLa ?? null;
+  // Piesă nouă, factor nou: volumul omului rămâne, se schimbă doar cât de tare iese piesa asta.
+  a.volume = volumAuzit(volum(), p.corectieVolum);
+  setCurenta(p);
   cereRedareInFundal();
   setSeIncarca(true);
   a.play().catch(() => setSeIncarca(false));
@@ -344,6 +491,7 @@ export function inchideMuzica() {
     delete audio.dataset.url;
     audio.load();
   }
+  expiraIncarcata = null;
   setCurenta(undefined);
   trimiteDatelePiesei(undefined);
   setCanta(false);
