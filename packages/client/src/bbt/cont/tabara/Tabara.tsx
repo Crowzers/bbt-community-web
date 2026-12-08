@@ -12,6 +12,7 @@ import {
 
 import { useQuery } from "@tanstack/solid-query";
 
+import { useDevice } from "@revolt/common";
 import { useLocation } from "@revolt/routing";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
@@ -19,6 +20,7 @@ import { BBT_SITE_URL } from "../../config";
 import { InelNivel } from "../../InelNivel";
 import { apasa, muzica } from "../../muzica/player";
 import { cerereCont } from "../../tokenBbt";
+import { ButonDescarcaPiesa } from "../ButonDescarcaPiesa";
 import {
   inDesfasurare,
   lei,
@@ -1354,6 +1356,20 @@ function FilaSesiuni(props: {
   );
 }
 
+/** Numele autorului pe telefon se taie ultimul, cu „…” (9 dec 2026, varianta C); rolul de lângă el nu se taie. */
+const trunchiat: JSX.CSSProperties = {
+  overflow: "hidden",
+  "text-overflow": "ellipsis",
+  "white-space": "nowrap",
+  "min-width": 0,
+};
+const autorStrans: JSX.CSSProperties = {
+  display: "flex",
+  "align-items": "center",
+  gap: "4px",
+  "min-width": 0,
+};
+
 function CardSesiune(props: {
   s: Sesiune;
   euId: string;
@@ -1388,6 +1404,14 @@ function CardSesiune(props: {
   // Piesa al cărei fișier se înlocuiește (26 nov 2026). Un singur panou deodată, ca la urcare.
   const [deInlocuit, setDeInlocuit] = createSignal<string | null>(null);
   const piesaDeInlocuit = () => props.piese.find((p) => p.id === deInlocuit());
+  // Descărcarea care n-a mers, pe piesa ei (9 dec 2026): sesiunea poate avea mai multe piese.
+  const [eroareDescarcare, setEroareDescarcare] = createSignal<{
+    id: string;
+    mesaj: string;
+  } | null>(null);
+  // Pe ecran îngust „Download” și „Modifică” nu încap lângă titlu (9 dec 2026): trec pe rândul lor, cât toată cutia piesei.
+  const { layout } = useDevice();
+  const ingust = () => layout() === "phone";
   return (
     <Card
       style={{
@@ -1598,10 +1622,38 @@ function CardSesiune(props: {
       <For each={props.piese}>
         {(p) => {
           const canta = () => props.cantaId === p.id;
+          // Autorii fără executivi; pe telefon, strânși la primul și „+N” până la apăsare (9 dec 2026, varianta C).
+          const [totiAutorii, setTotiAutorii] = createSignal(false);
+          const autori = () =>
+            (p.contributori ?? p.echipa ?? []).filter((c) => !c.executiv);
+          const durata = () =>
+            p.duration
+              ? `${Math.floor(p.duration / 60)}:${String(p.duration % 60).padStart(2, "0")}`
+              : null;
+          // Doar producătorii executivi ai sesiunii (5 dec 2026), doar în tabără.
+          const modifica = () =>
+            p.poateInlocui && !props.deschis && deInlocuit() !== p.id;
+          // Pe telefon, lângă „Download”, „Modifică” ia jumătate din rând, centrat (9 dec 2026).
+          const butonModifica = (lat: boolean) => (
+            <button
+              type="button"
+              onClick={() => setDeInlocuit(p.id)}
+              style={{
+                ...butonMic("negru"),
+                "flex-shrink": 0,
+                ...(lat ? { flex: "1 1 0", "min-width": 0 } : {}),
+              }}
+            >
+              <Symbol size={18}>edit</Symbol>
+              Modifică
+            </button>
+          );
           return (
             <div
               style={{
                 display: "flex",
+                // `wrap` (9 dec 2026): pe telefon butoanele piesei trec pe rândul lor, sub titlu.
+                "flex-wrap": "wrap",
                 "align-items": "center",
                 gap: "12px",
                 padding: "10px",
@@ -1609,20 +1661,27 @@ function CardSesiune(props: {
                 background: C.fundal,
               }}
             >
-              {/* Rozul = acțiunea: play-ul e de apăsat. */}
+              {/* Play-ul pe copertă (9 dec 2026, userul: „și la sesiuni playul să fie pe copertă ca la piese”), ca pe site:
+                  până atunci un cerc roz separat, lângă copertă. Voalul închis ține play-ul alb lizibil și peste un artwork
+                  alb; fără copertă, pătratul negru cu nota în colț, ca să se vadă că e o piesă. Pornește aceeași coadă ca
+                  cercul de dinainte (`laPlay`, piesele sesiunilor). */}
               <button
                 type="button"
+                class="bbt-moale"
                 onClick={() => props.laPlay(p)}
                 aria-label={
                   canta() ? `Pauză, ${p.title}` : `Ascultă ${p.title}`
                 }
                 style={{
-                  width: "40px",
-                  height: "40px",
-                  "border-radius": "50%",
+                  position: "relative",
+                  width: "48px",
+                  height: "48px",
+                  padding: 0,
                   border: 0,
-                  background: C.roz,
-                  color: C.negru,
+                  "border-radius": "10px",
+                  overflow: "hidden",
+                  background: C.negru,
+                  color: C.peNegru,
                   display: "flex",
                   "align-items": "center",
                   "justify-content": "center",
@@ -1631,40 +1690,50 @@ function CardSesiune(props: {
                 }}
               >
                 <Show
-                  when={canta()}
-                  fallback={<Symbol size={20}>play_arrow</Symbol>}
+                  when={props.coperta(p)}
+                  fallback={
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute",
+                        right: "3px",
+                        bottom: "1px",
+                        opacity: 0.4,
+                      }}
+                    >
+                      <Symbol size={14}>music_note</Symbol>
+                    </span>
+                  }
                 >
-                  <Symbol size={20}>pause</Symbol>
+                  {(url) => (
+                    <>
+                      <img
+                        src={url()}
+                        alt=""
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          width: "100%",
+                          height: "100%",
+                          "object-fit": "cover",
+                        }}
+                      />
+                      <span
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          background: "rgba(0, 0, 0, 0.45)",
+                        }}
+                      />
+                    </>
+                  )}
                 </Show>
+                <span style={{ position: "relative", display: "flex" }}>
+                  <Symbol size={22} fill>
+                    {canta() ? "pause" : "play_arrow"}
+                  </Symbol>
+                </span>
               </button>
-              <Show
-                when={props.coperta(p)}
-                fallback={
-                  <span
-                    style={{
-                      width: "48px",
-                      height: "48px",
-                      "border-radius": "10px",
-                      background: C.galben,
-                      "flex-shrink": 0,
-                    }}
-                  />
-                }
-              >
-                {(url) => (
-                  <img
-                    src={url()}
-                    alt=""
-                    style={{
-                      width: "48px",
-                      height: "48px",
-                      "border-radius": "10px",
-                      "object-fit": "cover",
-                      "flex-shrink": 0,
-                    }}
-                  />
-                )}
-              </Show>
               <div style={{ "min-width": 0, flex: 1 }}>
                 <p
                   style={{
@@ -1680,71 +1749,185 @@ function CardSesiune(props: {
                   {p.title}
                 </p>
                 {/* Autorii cu pastila rolului (29 nov 2026, varianta C). Producătorul executiv lipsește de aici: cardul îl scrie
-                    deja sus, „cu X”. Rândul nu se rupe: ce nu încape se taie la margine. */}
-                <p
-                  style={{
-                    margin: 0,
-                    color: C.stins,
-                    "font-size": "14px",
-                    overflow: "hidden",
-                    "white-space": "nowrap",
-                    display: "flex",
-                    "align-items": "center",
-                    gap: "6px",
-                  }}
+                    deja sus, „cu X”. Pe ecran lat rândul nu se rupe: ce nu încape se taie la margine. */}
+                <Show
+                  when={ingust()}
+                  fallback={
+                    <p
+                      style={{
+                        margin: 0,
+                        color: C.stins,
+                        "font-size": "14px",
+                        overflow: "hidden",
+                        "white-space": "nowrap",
+                        display: "flex",
+                        "align-items": "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <Show when={durata()}>
+                        <span style={{ "flex-shrink": 0 }}>{durata()}</span>
+                      </Show>
+                      <Show
+                        when={autori().length > 0}
+                        fallback={
+                          <span>{durata() ? "· " : ""}Piesa sesiunii</span>
+                        }
+                      >
+                        <For each={autori()}>
+                          {(c, k) => (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                "align-items": "center",
+                                gap: "4px",
+                                "flex-shrink": 0,
+                              }}
+                            >
+                              <Show when={k() > 0 || durata()}>
+                                <span aria-hidden="true">·</span>
+                              </Show>
+                              {numeAutor(c)}
+                              <PastilaRol rol={c.rol} executiv={c.executiv} />
+                            </span>
+                          )}
+                        </For>
+                      </Show>
+                    </p>
+                  }
                 >
-                  <Show when={p.duration}>
-                    <span style={{ "flex-shrink": 0 }}>
-                      {`${Math.floor(p.duration! / 60)}:${String(p.duration! % 60).padStart(2, "0")}`}
-                    </span>
-                  </Show>
+                  {/* Telefon (9 dec 2026, userul a ales varianta C din trei schițe). ⚠️ Fără durată: lângă copertă rămân
+                      ~150 px la 375, iar durata, numele, rolul și „+1” nu încăpeau (probat pe site); durata se vede în
+                      player. Strâns: primul autor cu rolul și „+N”; numele se taie ultimul („…”), rolul și „+N” niciodată.
+                      Deschis (la apăsare, nu se mai strânge): câte un autor pe rând, fără punctele „·”, care ar fi ajuns la
+                      început de rând. Înainte, ceilalți autori se tăiau la margine fără niciun semn că mai există cineva.
+                      Variantele respinse: A (autorii rupți pe rânduri lângă copertă) și B (sub copertă, pe toată lățimea).
+                      Ca pe site și în aplicație. */}
                   <Show
-                    when={(p.contributori ?? p.echipa ?? []).some(
-                      (c) => !c.executiv,
-                    )}
+                    when={totiAutorii()}
                     fallback={
-                      <span>{p.duration ? "· " : ""}Piesa sesiunii</span>
+                      <p
+                        style={{
+                          margin: 0,
+                          color: C.stins,
+                          "font-size": "14px",
+                          display: "flex",
+                          "align-items": "center",
+                          gap: "6px",
+                          "min-width": 0,
+                          "white-space": "nowrap",
+                        }}
+                      >
+                        <Show
+                          when={autori()[0]}
+                          fallback={
+                            // Fără durată și aici, ca rândul strâns (9 dec 2026); pe ecran lat rămâne „0:02 · Piesa sesiunii”.
+                            <span style={trunchiat}>Piesa sesiunii</span>
+                          }
+                        >
+                          {(c) => (
+                            <span style={autorStrans}>
+                              <span style={trunchiat}>{numeAutor(c())}</span>
+                              <PastilaRol
+                                rol={c().rol}
+                                executiv={c().executiv}
+                              />
+                            </span>
+                          )}
+                        </Show>
+                        <Show when={autori().length > 1}>
+                          <button
+                            type="button"
+                            onClick={() => setTotiAutorii(true)}
+                            aria-label="Arată toți autorii piesei"
+                            style={{
+                              "flex-shrink": 0,
+                              // Țintă de 44 px la atingere (9 dec 2026), fără să mute „+N”: marginea negativă întoarce
+                              // spațiul pe care îl ia padding-ul, deci rândul arată la fel.
+                              position: "relative",
+                              padding: "12px",
+                              margin: "-12px",
+                              border: 0,
+                              background: "transparent",
+                              color: C.text,
+                              "font-family": "inherit",
+                              "font-size": "14px",
+                              "font-weight": 700,
+                              "text-decoration": "underline",
+                              "text-underline-offset": "2px",
+                              cursor: "pointer",
+                            }}
+                          >
+                            +{autori().length - 1}
+                          </button>
+                        </Show>
+                      </p>
                     }
                   >
-                    <For
-                      each={(p.contributori ?? p.echipa ?? []).filter(
-                        (c) => !c.executiv,
-                      )}
+                    <ul
+                      style={{
+                        margin: "2px 0 0",
+                        padding: 0,
+                        "list-style": "none",
+                        display: "flex",
+                        "flex-direction": "column",
+                        gap: "4px",
+                      }}
                     >
-                      {(c, k) => (
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            "align-items": "center",
-                            gap: "4px",
-                            "flex-shrink": 0,
-                          }}
-                        >
-                          <Show when={k() > 0 || p.duration}>
-                            <span aria-hidden="true">·</span>
-                          </Show>
-                          {numeAutor(c)}
-                          <PastilaRol rol={c.rol} executiv={c.executiv} />
-                        </span>
-                      )}
-                    </For>
+                      <For each={autori()}>
+                        {(c) => (
+                          <li
+                            style={{
+                              ...autorStrans,
+                              color: C.stins,
+                              "font-size": "14px",
+                            }}
+                          >
+                            <span style={trunchiat}>{numeAutor(c)}</span>
+                            <PastilaRol rol={c.rol} executiv={c.executiv} />
+                          </li>
+                        )}
+                      </For>
+                    </ul>
                   </Show>
-                </p>
+                </Show>
               </div>
               {/* Varianta greșită se repară pe piesă, nu cu o piesă nouă lângă ea (26 nov 2026). Doar producătorii executivi ai sesiunii (5 dec 2026), doar în tabără.
                   „Modifică”, nu „Înlocuiește” (6 dec 2026): acum schimbă și coperta. Negru plin cu creion, ca pe site: albul de
                   înainte se pierdea pe rând (userul s-a plâns că nu se vedea); rozul rămâne al încărcării. */}
+              {/* „Download” pe piesa sesiunii (9 dec 2026, userul: „să punem butonul de download și pe sesiuni la piesele lor”):
+                  aceeași regulă ca în Playlist, doar autorii (`poateDescarca`), înaintea lui „Modifică”, ca pe site. Pe telefon
+                  rândul lui, sub titlu, cât toată cutia piesei, centrat (userul: „pe mobil, butonul de download să fie cât tot
+                  cardul, centrat”); cu „Modifică” alături, împart rândul egal. Fără „Download”, „Modifică” rămâne lângă titlu. */}
               <Show
-                when={p.poateInlocui && !props.deschis && deInlocuit() !== p.id}
+                when={p.poateDescarca}
+                fallback={<Show when={modifica()}>{butonModifica(false)}</Show>}
               >
-                <button
-                  type="button"
-                  onClick={() => setDeInlocuit(p.id)}
-                  style={{ ...butonMic("negru"), "flex-shrink": 0 }}
+                <div
+                  style={{
+                    display: "flex",
+                    "align-items": "center",
+                    gap: "8px",
+                    ...(ingust() ? { width: "100%" } : { "flex-shrink": 0 }),
+                  }}
                 >
-                  <Symbol size={18}>edit</Symbol>
-                  Modifică
-                </button>
+                  <ButonDescarcaPiesa
+                    songId={p.id}
+                    lat={ingust()}
+                    laEroare={(mesaj) =>
+                      setEroareDescarcare(mesaj ? { id: p.id, mesaj } : null)
+                    }
+                  />
+                  <Show when={modifica()}>{butonModifica(ingust())}</Show>
+                </div>
+              </Show>
+              <Show when={eroareDescarcare()?.id === p.id}>
+                <span
+                  role="alert"
+                  style={{ width: "100%", color: C.rosu, "font-size": "14px" }}
+                >
+                  {eroareDescarcare()?.mesaj}
+                </span>
               </Show>
             </div>
           );
