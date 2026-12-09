@@ -420,8 +420,7 @@ function RandPiesa(props: {
     [
       props.piesa.camp?.nume ?? props.piesa.challenge?.titlu,
       props.piesa.duration ? durata(props.piesa.duration) : null,
-      // „nu apare pe profilul tău”, nu „doar la tine” (9 dec 2026): ascunsă de tine, piesa rămâne pe profilurile celorlalți autori.
-      props.piesa.ascunsa ? "nu apare pe profilul tău" : null,
+      // Starea de pe profil o spune comutatorul de dedesubt (9 dec 2026), deci rândul nu o mai repetă.
     ]
       .filter(Boolean)
       .join(" · ");
@@ -497,13 +496,16 @@ function RandPiesa(props: {
 }
 
 /**
- * „Ascunde de pe profil / Arată pe profil” (9 dec 2026, userul): aici, nu în pagina taberei, și doar de pe profilul TĂU
- * (`admin/lib/piesaPeProfil.ts`), ca pe site și în aplicație. Sub rând, aliniat cu titlul: lângă el stau deja „Download” și
- * play-ul, iar pe telefon încă un buton ar fi lăsat titlului câțiva pixeli. Optimist, se revine dacă serverul refuză.
+ * Comutatorul „Public / Nepublic” (9 dec 2026, userul: „toggle cu public nepublic”, „să aibă sens doar pentru profilul
+ * lor. Altul dacă vrea să fie publică, să fie publică”): aici, nu în pagina taberei, și doar pentru profilul TĂU
+ * (`admin/lib/piesaPeProfil.ts`), ca pe site și în aplicație. Același aspect ca „Pe profilul tău” de la încărcare
+ * (`tabara/IncarcaPiesaSesiunii.tsx`). Sub rând, aliniat cu titlul: lângă el stau deja „Download” și play-ul. Optimist,
+ * se revine dacă serverul refuză.
  */
 function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null) => void }) {
   const sesiune = useSesiune();
   const qc = useQueryClient();
+  const publica = () => !props.piesa.ascunsa;
   const pune = (ascunsa: boolean) =>
     qc.setQueryData<PiesaMea[]>(["bbt-piesele-mele"], (l) =>
       l?.map((x) => (x.id === props.piesa.id ? { ...x, ascunsa } : x)),
@@ -522,27 +524,55 @@ function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null
     }
   }
   return (
-    <button
-      type="button"
-      onClick={comuta}
-      title={props.piesa.ascunsa ? "Piesa nu apare pe profilul tău" : "Piesa apare pe profilul tău"}
+    <div
+      title={publica() ? "Piesa apare pe profilul tău" : "Piesa nu apare pe profilul tău"}
       style={{
-        display: "inline-flex",
+        display: "flex",
         "align-items": "center",
-        gap: "6px",
-        margin: "0 0 4px 76px",
-        padding: "2px 0",
-        border: 0,
-        background: "transparent",
-        color: C.stins,
-        "font-family": "inherit",
-        "font-size": "14px",
-        "font-weight": 600,
-        cursor: "pointer",
+        gap: "10px",
+        margin: "2px 0 6px 76px",
       }}
     >
-      <Symbol size={15}>{props.piesa.ascunsa ? "visibility" : "visibility_off"}</Symbol>
-      {props.piesa.ascunsa ? "Arată pe profil" : "Ascunde de pe profil"}
-    </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={publica()}
+        aria-label="Piesa e publică pe profilul tău"
+        onClick={comuta}
+        style={{
+          position: "relative",
+          width: "48px",
+          height: "28px",
+          "flex-shrink": 0,
+          "border-radius": "999px",
+          border: 0,
+          cursor: "pointer",
+          background: publica() ? C.negru : "#BBBBBB",
+          transition: "background 120ms",
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: "3px",
+            left: publica() ? "23px" : "3px",
+            width: "22px",
+            height: "22px",
+            "border-radius": "50%",
+            background: "#FFFFFF",
+            transition: "left 120ms",
+          }}
+        />
+      </button>
+      <span
+        style={{
+          color: publica() ? C.text : C.stins,
+          "font-size": "14px",
+          "font-weight": 600,
+        }}
+      >
+        {publica() ? "Public" : "Nepublic"}
+      </span>
+    </div>
   );
 }
