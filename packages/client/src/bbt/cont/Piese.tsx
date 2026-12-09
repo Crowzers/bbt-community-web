@@ -152,23 +152,30 @@ export function Piese() {
           >
             <For each={piese.data}>
               {(p) => (
-                // Toate piesele de aici sunt ale omului (lista vine filtrată pe autori), deci butonul stă pe fiecare.
-                // Lângă rând, nu în el: rândul e el însuși un buton, iar un buton în buton nu e HTML valid.
+                // Toate piesele de aici sunt ale omului (lista vine filtrată pe autori), deci „Download” stă pe fiecare.
+                // Sub rând, nu în el: rândul e el însuși un buton, iar un buton în buton nu e HTML valid.
+                // „Download” în stânga lui „Public” (9 dec 2026, userul: „buton de download în stânga de public”, ca pe
+                // site și în aplicație), pe un rând al lor aliniat cu titlul (76px = coperta + spațiul).
                 <div>
-                  <div style={{ display: "flex", "align-items": "center", gap: "4px" }}>
-                    <div style={{ flex: 1, "min-width": 0 }}>
-                      <RandPiesa
-                        piesa={p}
-                        activa={curenta()?.id === p.id}
-                        canta={curenta()?.id === p.id && canta()}
-                        laApasare={() => apasa(p)}
-                      />
-                    </div>
+                  <RandPiesa
+                    piesa={p}
+                    activa={curenta()?.id === p.id}
+                    canta={curenta()?.id === p.id && canta()}
+                    laApasare={() => apasa(p)}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      "align-items": "center",
+                      gap: "16px",
+                      margin: "2px 0 8px 76px",
+                    }}
+                  >
                     <ButonDescarcaPiesa songId={p.id} laEroare={setEroareDescarcare} />
+                    <Show when={p.autor !== false}>
+                      <ButonPeProfil piesa={p} laEroare={setEroareDescarcare} />
+                    </Show>
                   </div>
-                  <Show when={p.autor !== false}>
-                    <ButonPeProfil piesa={p} laEroare={setEroareDescarcare} />
-                  </Show>
                 </div>
               )}
             </For>
@@ -499,8 +506,7 @@ function RandPiesa(props: {
  * Comutatorul „Public / Nepublic” (9 dec 2026, userul: „toggle cu public nepublic”, „să aibă sens doar pentru profilul
  * lor. Altul dacă vrea să fie publică, să fie publică”): aici, nu în pagina taberei, și doar pentru profilul TĂU
  * (`admin/lib/piesaPeProfil.ts`), ca pe site și în aplicație. Același aspect ca „Pe profilul tău” de la încărcare
- * (`tabara/IncarcaPiesaSesiunii.tsx`). Sub rând, aliniat cu titlul: lângă el stau deja „Download” și play-ul. Optimist,
- * se revine dacă serverul refuză.
+ * (`tabara/IncarcaPiesaSesiunii.tsx`). Sub rând, în dreapta lui „Download”. Optimist, se revine dacă serverul refuză.
  */
 function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null) => void }) {
   const sesiune = useSesiune();
@@ -530,7 +536,6 @@ function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null
         display: "flex",
         "align-items": "center",
         gap: "10px",
-        margin: "2px 0 6px 76px",
       }}
     >
       <button
