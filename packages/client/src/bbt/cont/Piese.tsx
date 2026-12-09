@@ -146,7 +146,7 @@ export function Piese() {
             style={{
               display: "flex",
               "flex-direction": "column",
-              gap: "4px",
+              gap: "8px",
               "margin-bottom": "12px",
             }}
           >
@@ -154,9 +154,17 @@ export function Piese() {
               {(p) => (
                 // Toate piesele de aici sunt ale omului (lista vine filtrată pe autori), deci „Download” stă pe fiecare.
                 // Sub rând, nu în el: rândul e el însuși un buton, iar un buton în buton nu e HTML valid.
-                // „Download” în stânga lui „Public” (9 dec 2026, userul: „buton de download în stânga de public”, ca pe
-                // site și în aplicație), pe un rând al lor aliniat cu titlul (76px = coperta + spațiul).
-                <div>
+                // Card cu bara de jos (9 dec 2026, varianta A din `reports/piesele-mele-rand-schite.html`, userul: „buton
+                // de download în stânga de public”, apoi „să încapă cumva toate frumos în chenar”): „Download” în stânga,
+                // „Public” în dreapta, sub o linie subțire, pe toată lățimea cardului. Ca pe site și în aplicație.
+                <div
+                  style={{
+                    border: `1px solid ${C.linie}`,
+                    "border-radius": "16px",
+                    overflow: "hidden",
+                    padding: "4px",
+                  }}
+                >
                   <RandPiesa
                     piesa={p}
                     activa={curenta()?.id === p.id}
@@ -167,8 +175,11 @@ export function Piese() {
                     style={{
                       display: "flex",
                       "align-items": "center",
+                      "justify-content": "space-between",
                       gap: "16px",
-                      margin: "2px 0 8px 76px",
+                      margin: "4px -4px -4px",
+                      padding: "10px 16px",
+                      "border-top": `1px solid ${C.linie}`,
                     }}
                   >
                     <ButonDescarcaPiesa songId={p.id} laEroare={setEroareDescarcare} />
@@ -538,6 +549,15 @@ function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null
         gap: "10px",
       }}
     >
+      <span
+        style={{
+          color: publica() ? C.text : C.stins,
+          "font-size": "14px",
+          "font-weight": 600,
+        }}
+      >
+        {publica() ? "Public" : "Nepublic"}
+      </span>
       <button
         type="button"
         role="switch"
@@ -569,15 +589,6 @@ function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null
           }}
         />
       </button>
-      <span
-        style={{
-          color: publica() ? C.text : C.stins,
-          "font-size": "14px",
-          "font-weight": 600,
-        }}
-      >
-        {publica() ? "Public" : "Nepublic"}
-      </span>
     </div>
   );
 }
