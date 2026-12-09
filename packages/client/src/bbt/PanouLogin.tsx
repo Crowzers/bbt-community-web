@@ -5,6 +5,7 @@ import { Symbol } from "@revolt/ui/components/utils/Symbol";
 import Wordmark from "../../public/assets/web/wordmark.svg?component-solid";
 
 import { BBT_ADMIN_URL, BBT_INTRARE, BBT_SITE_URL } from "./config";
+import { dispozitivId } from "./dispozitiv";
 
 /**
  * BBT: panoul de login al Community, în hub (20 oct 2026).
@@ -79,7 +80,13 @@ export function PanouLogin() {
       const login = await fetch(`${BBT_ADMIN_URL}/api/public/auth/login`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: email().trim(), password: parola() }),
+        // `dispozitivId` („Dispozitivele tale”, 9 dec 2026): adminul recunoaște instalarea și nu trimite emailul de
+        // „dispozitiv nou” la fiecare logare de pe același calculator. Fără `aplicatie`: adminul ne știe drept „hub”.
+        body: JSON.stringify({
+          email: email().trim(),
+          password: parola(),
+          dispozitivId: dispozitivId(),
+        }),
       });
       if (!login.ok) {
         setEroare(await eroareDinRaspuns(login));

@@ -8,6 +8,7 @@ import { useBeforeLeave } from "@revolt/routing";
 import { cerereCont } from "../tokenBbt";
 
 import { CHEIE_CONT, useSesiune } from "./date";
+import { DispozitiveleTale } from "./DispozitiveleTale";
 import {
   RETELE,
   caInCamp,
@@ -115,9 +116,13 @@ export function EditeazaProfil() {
           </Show>
           <Formular p={p} />
           {/* ⚠️ În afara formularului: parola are `<form>` propriu, iar trimiterea lui ar urca și în „Salvează". */}
+          {/* „Dispozitivele tale” (9 dec 2026) deasupra zonei de risc, în aceeași coloană: pe telefon vin una sub alta. */}
           <div style={DOUA_COLOANE}>
             <DateCont p={p} faraTelefon />
-            <ZonaDeRisc />
+            <div style={COLOANA}>
+              <DispozitiveleTale />
+              <ZonaDeRisc />
+            </div>
           </div>
         </div>
       )}

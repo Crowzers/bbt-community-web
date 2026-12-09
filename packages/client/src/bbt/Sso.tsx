@@ -8,6 +8,7 @@ import { useState } from "@revolt/state";
 import { PanouLogin } from "./PanouLogin";
 import { ZonaDeTras } from "./ZonaDeTras";
 import { BBT_ADMIN_URL } from "./config";
+import { dispozitivId } from "./dispozitiv";
 
 /**
  * 🔴 **„Logat" la Stoat înseamnă CONECTAT, nu „am o sesiune".** `isLoggedIn` e adevărat doar în
@@ -178,7 +179,9 @@ export default function Sso() {
         fetch(`${BBT_ADMIN_URL}/api/public/stoat/schimb`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cod }),
+          // `dispozitivId`: adminul leagă sesiunea Community de această instalare doar de aici
+          // („Dispozitivele tale”, 9 dec 2026). La fel în scriptul din `index.html`.
+          body: JSON.stringify({ cod, dispozitivId: dispozitivId() }),
         }));
 
       if (raspuns.status === 401) {

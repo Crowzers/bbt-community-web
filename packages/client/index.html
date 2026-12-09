@@ -28,10 +28,26 @@
       var cod = new URLSearchParams(fragment).get("cod");
       if (location.pathname !== "/sso" || !cod || !admin || admin.indexOf("__VITE_") === 0) return;
       history.replaceState(null, "", "/sso");
+      // „Dispozitivele tale” (9 dec 2026): identificatorul instalării, aceeași cheie și același format ca
+      // src/bbt/dispozitiv.ts. Fără el, adminul n-ar lega sesiunea Community de acest dispozitiv.
+      var dispozitivId = null;
+      try {
+        dispozitivId = localStorage.getItem("bbt_dispozitiv");
+        if (!dispozitivId || !/^[A-Za-z0-9_-]{16,100}$/.test(dispozitivId)) {
+          var octeti = new Uint8Array(24);
+          crypto.getRandomValues(octeti);
+          dispozitivId = Array.prototype.map.call(octeti, function (o) {
+            return ("0" + o.toString(16)).slice(-2);
+          }).join("");
+          localStorage.setItem("bbt_dispozitiv", dispozitivId);
+        }
+      } catch (e) {
+        dispozitivId = null;
+      }
       var raspuns = fetch(admin.replace(/[/]+$/, "") + "/api/public/stoat/schimb", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cod: cod }),
+        body: JSON.stringify(dispozitivId ? { cod: cod, dispozitivId: dispozitivId } : { cod: cod }),
       });
       raspuns.catch(function () {});
       window.__bbtSso = { fragment: fragment, raspuns: raspuns };
