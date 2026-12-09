@@ -1,6 +1,6 @@
 import { For, JSX, Show, createMemo, createSignal } from "solid-js";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useQuery, useQueryClient } from "@tanstack/solid-query";
 
 import { useDevice } from "@revolt/common";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
@@ -34,7 +34,10 @@ type PiesaMea = {
   coverUrl?: string | null;
   /** Secunde, când se știe. */
   duration?: number | null;
+  /** Nu apare pe profilul MEU: ascunsă de mine sau cu totul (9 dec 2026, ascunderea e pe om). */
   ascunsa?: boolean;
+  /** Sunt printre autori, deci o am pe profil și o pot ascunde. Lipsă = admin de dinainte = da. */
+  autor?: boolean;
   camp?: { nume: string; imgUrl?: string | null } | null;
   challenge?: { titlu: string } | null;
   /** Volumul egalat (6 dec 2026): factorul 0,2-1 al piesei, vezi `volumEgalat.ts`. Lipsă = 1 (admin vechi). */
@@ -151,16 +154,21 @@ export function Piese() {
               {(p) => (
                 // Toate piesele de aici sunt ale omului (lista vine filtrată pe autori), deci butonul stă pe fiecare.
                 // Lângă rând, nu în el: rândul e el însuși un buton, iar un buton în buton nu e HTML valid.
-                <div style={{ display: "flex", "align-items": "center", gap: "4px" }}>
-                  <div style={{ flex: 1, "min-width": 0 }}>
-                    <RandPiesa
-                      piesa={p}
-                      activa={curenta()?.id === p.id}
-                      canta={curenta()?.id === p.id && canta()}
-                      laApasare={() => apasa(p)}
-                    />
+                <div>
+                  <div style={{ display: "flex", "align-items": "center", gap: "4px" }}>
+                    <div style={{ flex: 1, "min-width": 0 }}>
+                      <RandPiesa
+                        piesa={p}
+                        activa={curenta()?.id === p.id}
+                        canta={curenta()?.id === p.id && canta()}
+                        laApasare={() => apasa(p)}
+                      />
+                    </div>
+                    <ButonDescarcaPiesa songId={p.id} laEroare={setEroareDescarcare} />
                   </div>
-                  <ButonDescarcaPiesa songId={p.id} laEroare={setEroareDescarcare} />
+                  <Show when={p.autor !== false}>
+                    <ButonPeProfil piesa={p} laEroare={setEroareDescarcare} />
+                  </Show>
                 </div>
               )}
             </For>
@@ -412,7 +420,8 @@ function RandPiesa(props: {
     [
       props.piesa.camp?.nume ?? props.piesa.challenge?.titlu,
       props.piesa.duration ? durata(props.piesa.duration) : null,
-      props.piesa.ascunsa ? "doar la tine" : null,
+      // „nu apare pe profilul tău”, nu „doar la tine” (9 dec 2026): ascunsă de tine, piesa rămâne pe profilurile celorlalți autori.
+      props.piesa.ascunsa ? "nu apare pe profilul tău" : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -483,6 +492,57 @@ function RandPiesa(props: {
       >
         <Symbol size={18}>{props.canta ? "pause" : "play_arrow"}</Symbol>
       </span>
+    </button>
+  );
+}
+
+/**
+ * „Ascunde de pe profil / Arată pe profil” (9 dec 2026, userul): aici, nu în pagina taberei, și doar de pe profilul TĂU
+ * (`admin/lib/piesaPeProfil.ts`), ca pe site și în aplicație. Sub rând, aliniat cu titlul: lângă el stau deja „Download” și
+ * play-ul, iar pe telefon încă un buton ar fi lăsat titlului câțiva pixeli. Optimist, se revine dacă serverul refuză.
+ */
+function ButonPeProfil(props: { piesa: PiesaMea; laEroare: (mesaj: string | null) => void }) {
+  const sesiune = useSesiune();
+  const qc = useQueryClient();
+  const pune = (ascunsa: boolean) =>
+    qc.setQueryData<PiesaMea[]>(["bbt-piesele-mele"], (l) =>
+      l?.map((x) => (x.id === props.piesa.id ? { ...x, ascunsa } : x)),
+    );
+  async function comuta() {
+    const nou = !props.piesa.ascunsa;
+    pune(nou);
+    try {
+      await cerereCont(sesiune(), `/api/public/songs/${props.piesa.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ ascunsa: nou }),
+      });
+    } catch {
+      pune(!nou);
+      props.laEroare("N-a mers. Încearcă din nou.");
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={comuta}
+      title={props.piesa.ascunsa ? "Piesa nu apare pe profilul tău" : "Piesa apare pe profilul tău"}
+      style={{
+        display: "inline-flex",
+        "align-items": "center",
+        gap: "6px",
+        margin: "0 0 4px 76px",
+        padding: "2px 0",
+        border: 0,
+        background: "transparent",
+        color: C.stins,
+        "font-family": "inherit",
+        "font-size": "14px",
+        "font-weight": 600,
+        cursor: "pointer",
+      }}
+    >
+      <Symbol size={15}>{props.piesa.ascunsa ? "visibility" : "visibility_off"}</Symbol>
+      {props.piesa.ascunsa ? "Arată pe profil" : "Ascunde de pe profil"}
     </button>
   );
 }

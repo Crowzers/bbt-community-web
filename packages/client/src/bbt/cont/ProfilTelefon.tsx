@@ -283,24 +283,24 @@ export function ProfilTelefon() {
             />
           </div>
 
-          <CardDrum
-            simbol="music_note"
-            titlu="Piesele mele"
-            text="Ascultă-le oricând"
-            laApasare={() => navigate("/cont/piese")}
-          />
-          <CardDrum
-            simbol="workspace_premium"
-            titlu="Diplomele mele"
-            text={
-              diplome() === 0
-                ? "Apar aici după ce termini un curs"
-                : diplome() === 1
-                  ? "O diplomă"
-                  : `${diplome()} diplome`
-            }
-            laApasare={() => navigate("/cont/diplome")}
-          />
+          {/* Din 9 dec 2026 doar la cine are piese, respectiv diplome (userul: „nu mai sta degeaba în meniu”), ca în
+              aplicație și pe site. Un admin de dinainte nu trimite `nrPiese`: atunci cardul pieselor rămâne. */}
+          <Show when={(cont.data?.nrPiese ?? 1) > 0}>
+            <CardDrum
+              simbol="music_note"
+              titlu="Piesele mele"
+              text="Ascultă-le și alege ce apare pe profilul tău"
+              laApasare={() => navigate("/cont/piese")}
+            />
+          </Show>
+          <Show when={diplome() > 0}>
+            <CardDrum
+              simbol="workspace_premium"
+              titlu="Diplomele mele"
+              text={diplome() === 1 ? "O diplomă" : `${diplome()} diplome`}
+              laApasare={() => navigate("/cont/diplome")}
+            />
+          </Show>
         </div>
       </div>
     </div>

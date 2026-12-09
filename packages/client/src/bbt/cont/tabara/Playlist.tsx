@@ -369,7 +369,6 @@ export function Playlist(props: {
               laLike={(amDatLike, nrLikes) =>
                 schimba(p.id, (x) => ({ ...x, amDatLike, nrLikes }))
               }
-              laAscuns={(ascunsa) => schimba(p.id, (x) => ({ ...x, ascunsa }))}
             />
           )}
         </For>
@@ -420,7 +419,6 @@ function CardPiesa(props: {
   poateVota: boolean;
   laAlege: () => void;
   laLike: (amDatLike: boolean, nrLikes: number) => void;
-  laAscuns: (ascunsa: boolean) => void;
 }) {
   const sesiune = useSesiune();
   const p = () => props.piesa;
@@ -446,19 +444,6 @@ function CardPiesa(props: {
   }
 
   const [eroareDescarcare, setEroareDescarcare] = createSignal<string | null>(null);
-
-  async function ascunde() {
-    const nou = !p().ascunsa;
-    props.laAscuns(nou); // optimist, se revine dacă serverul refuză
-    try {
-      await cerereCont(sesiune(), `/api/public/songs/${p().id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ ascunsa: nou }),
-      });
-    } catch {
-      props.laAscuns(!nou);
-    }
-  }
 
   return (
     <Card
@@ -721,36 +706,8 @@ function CardPiesa(props: {
           <Show when={p().poateDescarca}>
             <ButonDescarcaPiesa songId={p().id} laEroare={setEroareDescarcare} />
           </Show>
-          <Show when={p().esteEchipaMea}>
-            <button
-              type="button"
-              onClick={ascunde}
-              title={
-                p().ascunsa
-                  ? "Arat-o din nou pe profilurile publice"
-                  : "Ascunde-o de pe profilurile publice"
-              }
-              style={{
-                display: "inline-flex",
-                "align-items": "center",
-                gap: "6px",
-                height: "34px",
-                padding: "0 12px",
-                "border-radius": "999px",
-                border: `1px solid ${C.linie}`,
-                background: "transparent",
-                color: C.stins,
-                "font-family": "inherit",
-                "font-size": "14px",
-                cursor: "pointer",
-              }}
-            >
-              <Symbol size={14}>
-                {p().ascunsa ? "visibility_off" : "visibility"}
-              </Symbol>
-              {p().ascunsa ? "Ascunsă" : "Pe profil"}
-            </button>
-          </Show>
+          {/* „Ascunde de pe profil” a ieșit de aici pe 9 dec 2026 (userul: „să nu se poată ascunde de la piese din my
+              camps”): stă în „Piesele mele” și ascunde piesa doar de pe profilul celui care apasă. */}
           <button
             type="button"
             onClick={like}

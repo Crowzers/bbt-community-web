@@ -21,7 +21,7 @@ import { deschideRegulile } from "../RegulileComunitatii";
 import { CERC_40, IconInapoi, UN_RAND } from "../telefon";
 
 import { Administrare, poateAdministra } from "./Administrare";
-import { useNotificari, useRapoarte } from "./date";
+import { useCont, useNotificari, useRapoarte } from "./date";
 import { Diplome } from "./Diplome";
 import { EditeazaProfil } from "./EditeazaProfil";
 import { ExperientaTelefon } from "./Experienta";
@@ -404,6 +404,20 @@ function Meniu(props: { activ?: string }) {
   const notificari = useNotificari();
   const { logout } = useClientLifecycle();
   const [iesire, setIesire] = createSignal(false);
+  // „Piesele mele” doar la cine are piese, „Diplomele mele” doar la cine are diplome (9 dec 2026, userul: „nu mai sta
+  // degeaba în meniu”), ca în meniul de cont de pe site. Paginile rămân la adresele lor. Un admin de dinainte nu trimite
+  // `nrPiese`: atunci rândul pieselor rămâne.
+  const cont = useCont();
+  const sectiuni = () => {
+    const arePiese = (cont.data?.nrPiese ?? 1) > 0;
+    const areDiplome = (cont.data?.diplome?.length ?? 0) > 0;
+    return SECTIUNI.map((s) => ({
+      ...s,
+      randuri: s.randuri.filter(
+        (r) => (r.pagina !== "piese" || arePiese) && (r.pagina !== "diplome" || areDiplome),
+      ),
+    }));
+  };
   const cifra = (pagina: string) =>
     pagina === "rapoarte"
       ? (rapoarte.data?.length ?? 0)
@@ -419,7 +433,7 @@ function Meniu(props: { activ?: string }) {
 
   // Fundalul gri al rândului activ alunecă spre rândul nou, peste toate grupurile (`Alunecare.tsx`, 30 oct 2026).
   const alunecare = useAlunecare(() =>
-    [...SECTIUNI.flatMap((s) => s.randuri), ...administrare()].findIndex(
+    [...sectiuni().flatMap((s) => s.randuri), ...administrare()].findIndex(
       (r) => r.pagina === (props.activ ?? ""),
     ),
   );
@@ -526,7 +540,7 @@ function Meniu(props: { activ?: string }) {
         }}
       >
         <alunecare.Strat culoare={C.foaie} raza="14px" />
-        <For each={SECTIUNI}>
+        <For each={sectiuni()}>
           {(s, i) => (
             <>
               <Show when={s.titlu}>
@@ -534,7 +548,7 @@ function Meniu(props: { activ?: string }) {
               </Show>
               <Grup
                 randuri={s.randuri}
-                dela={SECTIUNI.slice(0, i()).reduce(
+                dela={sectiuni().slice(0, i()).reduce(
                   (n, x) => n + x.randuri.length,
                   0,
                 )}
@@ -546,7 +560,7 @@ function Meniu(props: { activ?: string }) {
           <CapSectiune titlu="Comunitate" />
           <Grup
             randuri={administrare()}
-            dela={SECTIUNI.reduce((n, x) => n + x.randuri.length, 0)}
+            dela={sectiuni().reduce((n, x) => n + x.randuri.length, 0)}
           />
         </Show>
       </div>

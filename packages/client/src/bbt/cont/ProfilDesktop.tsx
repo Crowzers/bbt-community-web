@@ -239,44 +239,50 @@ export function ProfilDesktop() {
             gap: "12px",
           }}
         >
-          <Lista
-            titlu="Piesele mele"
-            total={piese.data?.length ?? 0}
-            gol={
-              piese.isError
-                ? "Piesele nu se încarcă acum."
-                : "Piesele tale de la tabere și challenge-uri apar aici."
-            }
-            laToate={() => navigate("/cont/piese")}
-          >
-            <For each={piese.data?.slice(0, RANDURI)}>
-              {(p) => (
-                <Rand
-                  plic={<PlicVinyl id={p.id} coperta={p.coverUrl} marime={40} />}
-                  titlu={p.title}
-                  loc={p.camp?.nume ?? p.challenge?.titlu}
-                  laApasare={() => navigate("/cont/piese")}
-                />
-              )}
-            </For>
-          </Lista>
-          <Lista
-            titlu="Diplomele mele"
-            total={diplome().length}
-            gol="Diplomele apar aici după ce termini un curs."
-            laToate={() => navigate("/cont/diplome")}
-          >
-            <For each={diplome().slice(0, RANDURI)}>
-              {(d, i) => (
-                <Rand
-                  cerc={CERCURI[(i() + 1) % CERCURI.length]}
-                  titlu={d.titluCurs}
-                  loc={ziLunga(d.dataEmitere)}
-                  laApasare={() => navigate("/cont/diplome")}
-                />
-              )}
-            </For>
-          </Lista>
+          {/* Din 9 dec 2026 doar la cine are piese, respectiv diplome (userul: „nu mai sta degeaba în meniu”). Un admin de
+              dinainte nu trimite `nrPiese`: atunci lista pieselor rămâne. */}
+          <Show when={(cont.data?.nrPiese ?? 1) > 0}>
+            <Lista
+              titlu="Piesele mele"
+              total={piese.data?.length ?? 0}
+              gol={
+                piese.isError
+                  ? "Piesele nu se încarcă acum."
+                  : "Piesele tale de la tabere și challenge-uri apar aici."
+              }
+              laToate={() => navigate("/cont/piese")}
+            >
+              <For each={piese.data?.slice(0, RANDURI)}>
+                {(p) => (
+                  <Rand
+                    plic={<PlicVinyl id={p.id} coperta={p.coverUrl} marime={40} />}
+                    titlu={p.title}
+                    loc={p.camp?.nume ?? p.challenge?.titlu}
+                    laApasare={() => navigate("/cont/piese")}
+                  />
+                )}
+              </For>
+            </Lista>
+          </Show>
+          <Show when={diplome().length > 0}>
+            <Lista
+              titlu="Diplomele mele"
+              total={diplome().length}
+              gol="Diplomele apar aici după ce termini un curs."
+              laToate={() => navigate("/cont/diplome")}
+            >
+              <For each={diplome().slice(0, RANDURI)}>
+                {(d, i) => (
+                  <Rand
+                    cerc={CERCURI[(i() + 1) % CERCURI.length]}
+                    titlu={d.titluCurs}
+                    loc={ziLunga(d.dataEmitere)}
+                    laApasare={() => navigate("/cont/diplome")}
+                  />
+                )}
+              </For>
+            </Lista>
+          </Show>
         </div>
       </div>
     </div>

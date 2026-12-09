@@ -185,6 +185,8 @@ export interface Participant {
   invitat?: boolean;
   wishlistItems?: WishlistItem[];
   diplome?: Diploma[];
+  /** Câte piese are (urcate sau cu el printre autori), 9 dec 2026: „Piesele mele” apare doar de la una în sus. */
+  nrPiese?: number;
 }
 
 /**

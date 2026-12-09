@@ -779,18 +779,18 @@ export function IncarcaPiesaSesiunii(props: {
               "font-weight": 600,
             }}
           >
-            Pe profil
+            Pe profilul tău
           </p>
           <p style={{ margin: "2px 0 0", color: C.stins, "font-size": "14px" }}>
-            După tabără, piesa rămâne pe profilul fiecărui autor, ca amintire. O
-            poți ascunde oricând.
+            După tabără, piesa rămâne pe profilul tău, ca amintire. Ceilalți autori
+            aleg fiecare pentru profilul lui, din Piesele mele.
           </p>
         </div>
         <button
           type="button"
           role="switch"
           aria-checked={peProfil()}
-          aria-label="Pe profil"
+          aria-label="Pe profilul tău"
           onClick={() => setPeProfil((v) => !v)}
           style={{
             position: "relative",
